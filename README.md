@@ -277,6 +277,28 @@ python avbtool.py add_hash_footer \
 - 尝试重新运行工作流
 - 清理缓存后重新编译
 
+#### 2. SUSFS 补丁报「与当前内核树不匹配」
+
+典型报错：`::error::SUSFS 补丁与当前内核树不匹配, 构建中止`，日志里是 `Hunk #1 FAILED at 101`。
+
+**原因**：SUSFS v2.4.0 的补丁（固定 commit `f98f08223bbf`）是对着较新的 `android15-6.6` 树生成的。
+`6.6.89` 的 `fs/proc/base.c` 里没有 `#include <linux/dma-buf.h>`（这个 include 到 6.6.102 才进 GKI），
+hunk 的上下文多出一行，匹配不上就判死。**只有 6.6.89 受影响**，102 / 118 / 139 / 144 都正常。
+
+**现在的处理**：工作流先按原样 `dry-run`，失败后调用 `scripts/adapt_susfs_patch.py`
+把目标树里根本不存在的上下文行剔掉再重试——只动上下文行，`+` / `-` 行一律不碰，补丁语义不变。
+6.6.102 及以上不会走到这个分支，行为零变化。
+
+**手动复现**（在源码树根目录）：
+
+```bash
+patch -p1 --dry-run --forward < susfs.patch     # 失败
+python3 scripts/adapt_susfs_patch.py susfs.patch .
+patch -p1 --forward < susfs.patch               # 通过
+```
+
+如果适配后仍然失败，说明不只是 include 块的问题，需要按日志里的 `FAILED` 行单独处理。
+
 
 ### 日志分析
 

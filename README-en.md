@@ -242,6 +242,31 @@ python avbtool.py add_hash_footer \
 - Try re-running the workflow
 - Clean cache and recompile
 
+#### 2. SUSFS patch reports "does not match the kernel tree"
+
+Typical error: `::error::SUSFS 补丁与当前内核树不匹配, 构建中止`, with `Hunk #1 FAILED at 101` in the log.
+
+**Cause**: the SUSFS v2.4.0 patch (pinned at commit `f98f08223bbf`) is generated against a newer
+`android15-6.6` tree. `fs/proc/base.c` in `6.6.89` has no `#include <linux/dma-buf.h>` (that include
+only landed in GKI by 6.6.102), so the hunk carries one context line too many and fails to match.
+**Only 6.6.89 is affected**; 102 / 118 / 139 / 144 are fine.
+
+**What the workflow does now**: it dry-runs the patch as-is first; on failure it calls
+`scripts/adapt_susfs_patch.py` to drop context lines that do not exist in the target tree and retries.
+Only context lines are touched — `+` / `-` lines are never modified, so patch semantics are unchanged.
+6.6.102 and newer never enter that branch.
+
+**Manual reproduction** (from the source tree root):
+
+```bash
+patch -p1 --dry-run --forward < susfs.patch     # fails
+python3 scripts/adapt_susfs_patch.py susfs.patch .
+patch -p1 --forward < susfs.patch               # passes
+```
+
+If it still fails after adaptation, the mismatch is not just the include block — handle the `FAILED`
+lines from the log individually.
+
 
 ### Log Analysis
 
