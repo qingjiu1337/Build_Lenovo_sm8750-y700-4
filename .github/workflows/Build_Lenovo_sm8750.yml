@@ -527,9 +527,17 @@ jobs:
           grep -m1 'SUSFS_VERSION' include/linux/susfs.h
           # 先 dry-run, 避免半途 reject 把内核树搞脏
           if ! patch -p1 --dry-run --forward < /tmp/susfs.patch > /tmp/susfs_dryrun.log 2>&1; then
-            echo "::error::SUSFS 补丁与当前内核树不匹配, 构建中止"
-            grep -E "FAILED|Hunk|rej" /tmp/susfs_dryrun.log | tail -30
-            exit 1
+            # 补丁是对着较新的 android15-6.6 树生成的，老版本（实测 6.6.89）的 include
+            # 块少几行（fs/proc/base.c 缺 `#include <linux/dma-buf.h>`），hunk 的上下文
+            # 就匹配不上。这里按目标树把不存在的上下文行剔掉后重试：只动上下文行，
+            # `+`/`-` 行一律不碰，语义不变。新版本内核不会走到这个分支。
+            echo "::warning::补丁上下文与当前内核树不符，按目标树修正后重试"
+            python3 "${GITHUB_WORKSPACE}/scripts/adapt_susfs_patch.py" /tmp/susfs.patch .
+            if ! patch -p1 --dry-run --forward < /tmp/susfs.patch > /tmp/susfs_dryrun.log 2>&1; then
+              echo "::error::SUSFS 补丁与当前内核树不匹配, 构建中止"
+              tail -40 /tmp/susfs_dryrun.log
+              exit 1
+            fi
           fi
           patch -p1 --forward < /tmp/susfs.patch
           echo "SUSFS 补丁应用完成"
