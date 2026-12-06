@@ -1,210 +1,215 @@
-# Lenovo SM8750 Kernel Build Project
+# Lenovo SM8750 Kernel Build
 
 [简体中文](README.md) | **`English`**<br>
 
 ---
 
-## 📖 Introduction
+## 📖 Overview
 
-This project provides an automated kernel compilation workflow based on **GitHub Actions**, supporting **Lenovo** devices equipped with the **SM8750** platform. Through highly integrated scripts, it enables one-click compilation of GKI kernels featuring **BakaSU (formerly ReSukiSU)**, **SUSFS**, **ADIOS IOScheduler**, **ZRAM enhancement**, **BBR network tuning**, and more, with **NoMount** as an opt-in. (KPM support has been removed; the KSU kernel source always tracks upstream `main`.)
+A GitHub Actions workflow that builds GKI kernels for **Lenovo** devices on the **SM8750** platform (TB322FC / Y700 Gen 4 and friends). One run produces a kernel with **BakaSU** (formerly ReSukiSU), **SUSFS**, **ADIOS I/O scheduler**, **ZRAM enhancements** and **BBR**, then re-signs `boot.img` with the AOSP testkey.
 
-### ✨ Key Features
+The **signing chain is self-contained**: skeleton images, `avbtool.py` and the test key all live in this repository, and signing touches no third-party repo. Everything else in the build still fetches external resources — see [External dependencies](#external-dependencies).
 
-- 🚀 **Fully Automated Compilation** - Based on GitHub Actions, no local environment required
-- 🔧 **BakaSU Integration** - Kernel-side and manager versions strictly aligned to avoid mismatch
-- ⚡ **Performance Optimization** - Integrated ADIOS I/O scheduler patch
-- 🗜 **ZRAM Enhancement** - Multi-compression streams + lz4hc backend + zstd default, with idle-page recompression and writeback
-- 🌐 **BBR Network Tuning** - Default congestion control switched to BBR, default qdisc to fq
-- 📂 **NoMount (opt-in, off by default)** - VFS-level path redirection metamodule: no mounts, no `/proc/mounts` pollution
-- 💾 **ccache Caching** - Intelligent cache management, 50% speed boost for first compilation with public cache, 80% for subsequent compilations
-- 🔐 **AOSP testkey Signing** - Automatically re-signs `boot.img`; some devices flash without unlocking the bootloader
+### ✨ Features
+
+- 🚀 **Fully automated** — builds in the cloud, nothing to install locally
+- 🔧 **BakaSU integration** — kernel-side source pinned to the same version as the manager APK
+- ⚡ **ADIOS I/O scheduler** — bundled patch, toggleable
+- 🗜 **ZRAM enhancements** — multi-comp + lz4hc backend + zstd by default, idle-page recompression and writeback
+- 🌐 **BBR** — default congestion control `bbr`, default qdisc `fq`
+- 📂 **NoMount (optional, off by default)** — VFS-level path redirection, creates no mounts and never shows up in `/proc/mounts`
+- 🔐 **AOSP testkey signing** — `boot.img` re-signed with AVB parameters inherited from the official skeleton, **no bootloader unlock required**
+- 🧩 **Self-contained signing** — skeletons, tools and key are all in this repo
 
 ---
 
 ## 🎯 Quick Start
 
-### Method 1: GitHub Actions Cloud Compilation (Recommended)
+### Step 1. Fork
 
-#### Step 1. Fork This Repository
+**Releases are not copied when you fork.** To use signing you must re-upload the 5 skeletons to your own repo (see [Where the skeletons live](#where-the-skeletons-live)), or just run the workflow in the original repo and download the signed artifacts from there.
 
-Click the **Fork** button in the upper right corner of the repository to copy this repository to your own GitHub account.
+### Step 2. Run the workflow
 
-#### Step 2. Run Workflow
+1. **Actions** → `Build_Lenovo_sm8750`
+2. **Run workflow**, pick a kernel version and toggle the features you want
+3. Wait — **6–8 minutes** in practice, ccache makes about a 1-minute difference
+4. Download from **Artifacts**
 
-1. Enter your forked repository
-2. Click the **Actions** tab
-3. Select the corresponding workflow (see instructions below)
-4. Click the **Run workflow** button
-5. Fill in the compilation parameters
-6. Wait for compilation to complete (first build takes approximately 12 minutes)
-7. Download the compiled artifacts from **Artifacts**
+### 📋 Workflows
 
-### 📋 Available Workflows
-
-| Workflow | Description |
-|----------|-------------|
-| [Build_Lenovo_sm8750.yml](.github/workflows/Build_Lenovo_sm8750.yml) | Full kernel compilation (BakaSU, SUSFS, ADIOS, etc.) |
-| [Clear_All_Workflow.yml](.github/workflows/Clear_All_Workflow.yml) | Clear workflow run records to keep the Actions page tidy |
-
----
-
-## 📦 Supported Kernel Versions
-
-| Kernel | Firmware | `os_patch_level` | Source |
-|--------|----------|------------------|--------|
-| 6.6.89 | ColorOS 16.0.400 OPD | `2025-06` | upstream `common` release |
-| 6.6.102 | TB322FC_1.5.10.096 | `2025-10` | upstream `common` release |
-| 6.6.118 | TB322_ZUXOS_1.5.10.183 | `2026-01` | upstream `common` release |
-| 6.6.139 | TB322_ZUXOS_2.5.10.018 | `2026-11` | this repo's `common` release |
-| 6.6.144 | None (latest AOSP GKI; no matching Lenovo firmware) | `2026-11` | pulled from AOSP `+archive` |
-
-The source URL is routed by `os_patch_level`: `2026-11` pulls from this repo, everything else from upstream `qdykernel/Build_Lenovo_sm8750`.
-
-> The upstream maintainer stopped updating in Nov 2026. Versions from `6.6.139` onward must be maintained locally.
-
-**About `6.6.144`**: this is the current top of the `android15-6.6` branch (upstream Linux LTS is at 6.6.163, but AOSP only merges up to 144). The KMI is identical to 6.6.139, so vendor modules work unchanged. Differences:
-
-- No prebuilt source tarball; each build pulls ~238 MB directly from `android.googlesource.com` (1–2 min slower)
-- **Version string format (since 2026-11-29)**: there is no matching official firmware, so `CONFIG_LOCALVERSION` keeps the official long format and `uname -r` reports
-  `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`. The `6.6.144` prefix is the real version; `g5d4cdf2ffe45` / `ab16023396` in the suffix are the commit and build ID of the official 6.6.139 build, not 144's.
-- History: earlier the same day `SUBLEVEL` was temporarily rewritten to 139 so the string matched official 139 exactly; it has been reverted to the real 144 prefix at the device owner's request (see the comment block above the `Set Kernel name` step)
-- `uname -v` reuses the official 6.6.139 build time and reports `#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026` (byte-identical to official 139; note the two spaces between `Aug` and `5`); override name/time with `custom_kernel_suffix` / `custom_kernel_time`
-- The signing skeleton still reuses `TB322_ZUXOS_2.5.10.018` (AVB params belong to the device, not the kernel version)
-
----
-
-## 🔧 Advanced Features
-
-### Custom Compilation Options
-
-During workflow execution, you can configure the following parameters:
-
-- **kernel_version**: Kernel version to compile (`6.6.89` / `6.6.102` / `6.6.118` / `6.6.139` / `6.6.144`)
-- **custom_kernel_suffix**: Custom kernel name suffix (leave empty to use the official `uname -r` suffix)
-- **custom_kernel_time**: Custom kernel build timestamp (leave empty to use the official timestamp)
-- **enable_bbg**: Integrate the BBG baseband guard (on by default)
-- **enable_Adios**: Enable the ADIOS I/O scheduler (on by default)
-- **enable_susfs**: Whether to enable SUSFS (on by default). Kernel-side patches come from `simonpunk/susfs4ksu` branch `gki-android15-6.6`, pinned to commit `f98f08223bbf`, version **v2.4.0**; enabling it also switches the KSU hook mode to SUSFS Inline Hook
-- **enable_ksu_apk**: Whether to bundle a BakaSU Manager APK (on by default). The APK is taken from the **upstream CI build** (`Manager-release` via `nightly.link`, no login required) and includes `arm64-v8a` and `universal`. When enabled, the workflow parses that APK's version and **checks out the kernel-side KSU source at the commit matching the same version**, so kernel and manager versions match exactly instead of each tracking `main` independently. The APK is signed with the official key, so it installs over official releases; this repo no longer builds or signs its own APK. If the download fails, the APK is skipped with a warning and the kernel still builds
-- **enable_zw_fix**: Whether to apply the Unicode zero-width bypass fix patch (CVE-2024-43093/CVE-2024-50089, enabled by default; patches auto-fetched from upstream ITxiao6666/Unicode_bypass_Fix)
-- **enable_zram**: Whether to enable the ZRAM enhancement (on by default). On top of GKI's built-in `ZRAM=m` + `ZRAM_WRITEBACK` + `ZRAM_MULTI_COMP`, it adds `CONFIG_CRYPTO_LZ4HC=y` (lz4hc backend), `CONFIG_ZRAM_DEF_COMP_ZSTD=y` (zstd by default), `CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y` (prerequisite for idle-page recompression), and `CONFIG_ZSMALLOC_STAT=y` / `CONFIG_ZRAM_MEMORY_TRACKING=y` (debugfs stats). Result: `lzo-rle` / `lz4` / `lz4hc` / `zstd` are all selectable backends
-- **enable_bbr**: Whether to enable the BBR network enhancement (on by default). GKI already compiles `TCP_CONG_BBR` and `NET_SCH_FQ`, but the default congestion control is still cubic and the default qdisc is still fq_codel; this writes `CONFIG_DEFAULT_BBR=y` + `CONFIG_DEFAULT_FQ=y` so the kernel defaults to BBR + fq
-- **enable_nomount**: Whether to build NoMount in (**off by default**). Copies `maxsteeel/nomount`'s `kernel/src` into the kernel tree (`fs/nomount`), enables `CONFIG_NOMOUNT=y`, and ships the official metamodule ZIP alongside the build. NoMount redirects paths at the VFS layer — no mounts are created, `/proc/mounts` is untouched, real partitions are never written (works on read-only erofs too). It also supports UID isolation so banking/anti-cheat apps see the stock filesystem. It is mutually exclusive with meta-overlayfs (KernelSU allows only one metamodule) and manipulates dcache directly, so it stays off unless you ask for it
-- **enable_signed**: Whether to re-sign `boot.img` with the AOSP testkey (on by default). Requires the official `boot.img` of the matching firmware as the skeleton. **A missing skeleton, a failed tool download, or a signing failure now fails the build outright** — no more "warn and carry on", which used to yield a green build whose artifacts contained `kernel_image` but no `Boot_*`. Turn the switch off if you genuinely do not want signing
-- **enable_release**: Whether to publish the build to **GitHub Releases** (off by default). When enabled, a release tagged `KSU<version>-<kernel>-<run>` is created with the `Image`, the signed `boot.img`, and the Manager APK (if present); the body records the kernel version, KSU version, commit hash and feature toggles. Re-running cleans up any same-named release first, so it is idempotent
-
-#### Using Public Cache
-
-The project will automatically download pre-compiled cache from the public cache repository, allowing acceleration even for the first compilation.
-
-#### Cleaning Old Cache
-
-When build time exceeds 8 minutes, old ccache cache will be automatically cleaned to avoid occupying too much GitHub storage space. You can also manually run the [Clear_All_Workflow](.github/workflows/Clear_All_Workflow.yml) workflow to clean all caches.
-
----
-
-## ➕ Adding a New Kernel Version
-
-Three things are required: **the source tarball**, **the official uname suffix**, and **the official build timestamp**. Missing any one of them produces a kernel that won't match the device.
-
-### Step 1: Prepare the source tarball
-
-Download the tree for the target tag from the official AOSP source (**must be LF line endings**):
-
-```bash
-# Resolve the tag to a commit
-git ls-remote --tags https://android.googlesource.com/kernel/common \
-  'refs/tags/android15-6.6.139_r00*'
-
-# Download via the official +archive endpoint (server-side packing from git objects)
-curl -L --fail -o 2026-11.tar.gz \
-  "https://android.googlesource.com/kernel/common/+archive/<commit>.tar.gz"
-
-# Verify: top level is Makefile directly (no repo prefix); line endings must be LF
-tar -tzf 2026-11.tar.gz | head -3
-tar -xzOf 2026-11.tar.gz Makefile | sed -n '1,5p' | xxd | head -2
-```
-
-⚠️ **Do not use `git archive` on Windows** — Git for Windows converts text files to CRLF, which makes the SUSFS patch fail with `different line endings` and aborts the build. Always pass `-c core.autocrlf=false -c core.eol=lf`.
-
-### Step 2: Upload to this repo's release
-
-```bash
-gh release create common 2026-11.tar.gz \
-  --repo <your-name>/Build_Lenovo_sm8750-y700-4 \
-  --title "common-refs_heads_android15-6.6" --prerelease
-```
-
-The tag must be `common` and the filename must be `<os_patch_level>.tar.gz`.
-
-### Step 3: Edit four places in the workflow
-
-In `.github/workflows/Build_Lenovo_sm8750.yml`, search for the previous version number and mirror it in four places:
-
-| Location | Content |
+| Workflow | Purpose |
 |----------|---------|
-| `options` | Add the version |
-| First `case` | `os_patch_level` + `releases` (firmware build number) |
-| Second `case` | `DEFAULT_SUFFIX` (official `uname -r` minus `6.6.x`) |
-| Third `case` | `KERNEL_TIME` (timestamp from official `uname -v`) |
+| [Build_Lenovo_sm8750.yml](.github/workflows/Build_Lenovo_sm8750.yml) | Full kernel build |
+| [Clear_All_Workflow.yml](.github/workflows/Clear_All_Workflow.yml) | Clean run history and ccache |
 
-The last three can only be extracted from the **official boot.img of that firmware**:
+### 📦 Artifacts
 
-```bash
-# Pull from the device (requires root)
-adb shell su -c "dd if=/dev/block/by-name/boot_a of=/sdcard/boot.img"
-adb pull /sdcard/boot.img
+| Artifact | Contents |
+|----------|----------|
+| `kernel_image_<version>` | Raw `Image`, unsigned |
+| `Boot_<KSUVER>_<kernel>_ReSukiSU_AOSP_Signed` | Signed `boot.img`, 96 MB, EDL-flashable |
+| `BakaSU_Manager_<version>` | BakaSU manager APK (only when `enable_ksu_apk` is on) |
 
-# Read the version string out of the kernel image
-python -c "
-import re
-d = open('boot.img','rb').read()
-print(re.search(rb'Linux version [^\x00]{0,120}', d).group(0).decode())
-"
+> The `ReSukiSU` in the artifact name is legacy naming; the kernel side is BakaSU.
+
+---
+
+## 📦 Supported Kernels
+
+| Kernel | Firmware | `os_patch_level` | Source | Signing skeleton |
+|--------|----------|------------------|--------|------------------|
+| 6.6.89 | ColorOS 16.0.400 OPD | `2025-06` | upstream `common` release | `ColorOS_16_400_OPD_Boot` |
+| 6.6.102 | TB322FC_1.5.10.096 | `2025-10` | upstream `common` release | `TB322FC_1.5.10.096` |
+| 6.6.118 | TB322_ZUXOS_1.5.10.183 | `2026-01` | upstream `common` release | `TB322_ZUXOS_1.5.10.183` |
+| 6.6.139 | TB322_ZUXOS_2.5.10.018 | `2026-11` | this repo's `common` release | `TB322_ZUXOS_2.5.10.018` |
+| 6.6.144 | none (newest AOSP GKI) | `2026-11` | AOSP `+archive` | `TB322_ZUXOS_2.5.10.018` (reused) |
+
+Source location is driven by `src_asset`: a prebuilt tarball if set, otherwise a direct `android.googlesource.com` archive.
+
+> The upstream maintainer stopped updating in 2026-11; source tarballs for 6.6.139 and later are maintained here.
+
+### External dependencies
+
+Outside of signing the build still reaches external resources. Listed here so failures are easy to trace:
+
+| Resource | Source | On failure |
+|----------|--------|-----------|
+| Source 89 / 102 / 118 | upstream `qdykernel/Build_Lenovo_sm8750` `common` release | falls back to the AOSP archive |
+| Source 139 | this repo's `common` release | falls back to the AOSP archive |
+| Source 144 | AOSP archive only | aborts |
+| Public ccache | `showdo/Public_Ccache` (override with repo variable `PUBLIC_CACHE_REPO`) | no cache, 1–2 minutes slower |
+| SUSFS patch | `simonpunk/susfs4ksu` @ `f98f08223bbf` | aborts |
+| Unicode patch | `ITxiao6666/Unicode_bypass_Fix` | warning only |
+| ADIOS patch | this repo's `patch/adios_ioscheduler.patch` | warning only |
+| BakaSU kernel source | `Baka-SU/BakaSU` main | aborts |
+| BakaSU manager APK | official CI output via `nightly.link` | warning only, APK skipped |
+| NoMount metamodule ZIP | `maxsteeel/nomount` | falls back to pinned v2.3.1 |
+| Signing skeletons / tools | **this repo** (Releases + `scripts/avb/`) | aborts |
+
+### About 6.6.144
+
+The current top of the `android15-6.6` branch (upstream LTS is at 6.6.163, AOSP only merges up to 144). KMI is identical to 6.6.139, so vendor modules work unchanged.
+
+- No prebuilt source; each build pulls ~238 MB from `android.googlesource.com` (1–2 minutes slower)
+- No matching official firmware, so `CONFIG_LOCALVERSION` keeps the 6.6.139 long format and `uname -r` reports
+  `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`. **The `6.6.144` prefix is the real version**; `g5d4cdf2ffe45` / `ab16023396` come from the official 6.6.139 build, not 144's
+- `uname -v` reuses the official 6.6.139 build time: `#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026` (two spaces between `Aug` and `5`, byte-identical to official)
+- History: `SUBLEVEL` was temporarily rewritten to 139 to impersonate the official version string; it was reverted to the real 144 prefix at the device owner's request. See the comment block above the `Set Kernel name` step
+
+---
+
+## 🔧 Options
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `kernel_version` | `6.6.89` | Kernel version to build |
+| `custom_kernel_suffix` | empty | Custom `uname -r` suffix; empty = official value |
+| `custom_kernel_time` | empty | Custom build timestamp; empty = official value |
+| `enable_bbg` | on | BBG baseband guard |
+| `enable_Adios` | on | ADIOS I/O scheduler |
+| `enable_susfs` | on | SUSFS v2.4.0 (`simonpunk/susfs4ksu` @ `f98f08223bbf`, branch `gki-android15-6.6`); also switches KSU hooks to Inline Hook |
+| `enable_ksu_apk` | on | Bundle the BakaSU manager APK and pin kernel-side KSU to the same version |
+| `enable_zw_fix` | on | Unicode zero-width bypass fix (CVE-2024-43093 / CVE-2024-50089) |
+| `enable_zram` | on | ZRAM enhancements, see below |
+| `enable_bbr` | on | BBR, see below |
+| `enable_nomount` | off | Build in the NoMount metamodule |
+| `enable_signed` | on | Re-sign `boot.img` with the AOSP testkey |
+| `enable_release` | off | Publish artifacts to GitHub Releases |
+
+### Failure policy
+
+Not every step fails the build when it breaks — this is easy to trip over, so it is spelled out:
+
+| Step | On failure |
+|------|-----------|
+| SUSFS patch | **Build aborts** (first retries with context adapted to the target tree, aborts only if that still fails) |
+| boot signing | **Build aborts** (missing skeleton, `avbtool` error, digest mismatch all count) |
+| Source fetch | **Automatic fallback** to the AOSP archive; aborts only if both fail |
+| ADIOS / Unicode patches | `::warning::` only, build continues |
+| BakaSU APK download | `::warning::` only, APK skipped, kernel still built |
+
+Signing is deliberately hard-failing. It used to warn and carry on, which produced green builds whose artifacts contained no `Boot_*` — easy to mistake for success. Now it goes red instead.
+
+### ZRAM enhancements
+
+GKI already ships `ZRAM=m` + `ZRAM_WRITEBACK` + `ZRAM_MULTI_COMP`; what is missing is the backends and defaults. Enabling this adds:
+
+```
+CONFIG_CRYPTO_LZ4HC=y              # fourth compression backend
+CONFIG_ZRAM_DEF_COMP_ZSTD=y        # default algorithm lzo-rle -> zstd
+CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y   # prerequisite for idle-page recompression
+CONFIG_ZSMALLOC_STAT=y             # selects DEBUG_FS
+CONFIG_ZRAM_MEMORY_TRACKING=y
 ```
 
-`DEFAULT_SUFFIX` is everything after `6.6.139` (including `-4k`). `KERNEL_TIME` comes from `uname -v`.
-
-### Step 4: Verify
-
-Run a build, download `kernel_image_<version>`, and confirm the version string matches the device:
+Runtime tuning:
 
 ```bash
-python -c "
-import re
-d = open('kernel','rb').read()
-print(re.search(rb'Linux version [^\x00]{0,120}', d).group(0).decode())
-"
+cat /sys/block/zram0/comp_algorithm      # current algorithm is in []
+cat /sys/block/zram0/multi_comp          # e.g. "zstd lz4hc"
+
+# switch to lz4hc primary + zstd secondary (swapoff first)
+swapoff /dev/block/zram0
+echo lz4hc > /sys/block/zram0/comp_algorithm
+echo "lz4hc zstd" > /sys/block/zram0/multi_comp
+mkswap /dev/block/zram0 && swapon /dev/block/zram0
 ```
+
+> Without `ZRAM_TRACK_ENTRY_ACTIME` the secondary algorithm of `multi_comp` never triggers.
+
+### BBR
+
+GKI compiles in `TCP_CONG_BBR` and `NET_SCH_FQ` already, but the defaults remain cubic / fq_codel. Enabling this writes `CONFIG_DEFAULT_BBR=y` + `CONFIG_DEFAULT_FQ=y` (both are choice members; editing the `CONFIG_DEFAULT_TCP_CONG` string has no effect).
+
+```bash
+sysctl net.ipv4.tcp_congestion_control   # expect bbr
+sysctl net.core.default_qdisc            # expect fq
+```
+
+### NoMount (opt-in)
+
+With `enable_nomount` on, `maxsteeel/nomount`'s `kernel/src` is copied into the tree (`fs/nomount`), `CONFIG_NOMOUNT=y` is set, and the official metamodule ZIP ships alongside:
+
+1. Uninstall **meta-overlayfs** in KernelSU / BakaSU first (only one metamodule at a time)
+2. Flash `NoMount-metamodule.zip`
+3. Reboot. The kernel has it built in, so `nm version` passes immediately and the `.ko` is never `insmod`ed
+4. Install modules as usual — files under `system/` are injected via VFS redirection and no new mount appears in `/proc/mounts`
+
+The `lkm/nomount.ko` inside the ZIP targets stock GKI; this kernel does not need it.
+
+> It manipulates dcache dentries and is research-grade. When not selected, none of the code is compiled in.
+
+### ccache
+
+Builds pull a prebuilt cache from a public cache repo. If a build takes longer than 8 minutes, old caches are pruned automatically; you can also run [Clear_All_Workflow](.github/workflows/Clear_All_Workflow.yml).
 
 ---
 
 ## 🔐 boot.img Signing
 
-The `boot.img` carries an AVB footer at the end; the key used to sign it determines whether the bootloader accepts it.
-
-These Lenovo devices (Y700 Gen 3/4 and similar) use the **AOSP public test key** across the whole AVB chain:
+`boot.img` carries an AVB footer; the signing key decides whether the bootloader accepts it. These Lenovo devices chain to the **AOSP public test key**:
 
 ```
-Public key sha1: 2597c218aae470a130f61162feaae70afd97f011
-Algorithm:       SHA256_RSA4096
+public key sha1: 2597c218aae470a130f61162feaae70afd97f011
+algorithm:       SHA256_RSA4096
 ```
 
-So a `boot.img` re-signed with the same testkey flashes directly, **without unlocking the bootloader**. The key itself is generic (it ships with AOSP), but the signing parameters must be inherited from the original `boot.img`:
+In `vbmeta` the `boot` entry is a **Chain Partition** descriptor (verifies the public key only, not the content), so a `boot.img` re-signed with the same key flashes directly — **no bootloader unlock**, and **no vbmeta changes**.
+
+Signing parameters must be inherited from the original `boot.img`, never invented:
 
 | Parameter | Source |
 |-----------|--------|
-| `partition_size` | Original boot partition size (e.g. 100663296) |
+| `partition_size` | Original boot partition size (100663296 on this device) |
 | `algorithm` | Original AVB algorithm |
 | `rollback_index` | Original anti-rollback counter |
 | `salt` | Original hash salt |
 | `props` | Original os_version / fingerprint / security_patch |
 
-Also, in `vbmeta` the `boot` entry is a **Chain Partition** descriptor (verifies the public key only, not the content), so **flashing a new boot does not require touching vbmeta**.
-
 ### Where the skeletons live
 
-The official `boot.img` skeletons for all 5 kernel versions are **hosted in this repository's Releases**, and the build pulls them from here — no third-party repository involved:
+All 5 skeletons are **hosted in this repository's Releases** and the build pulls them only from here:
 
 | Kernel | release tag | rollback_index | `uname -r` inside the skeleton |
 |---|---|---|---|
@@ -212,71 +217,133 @@ The official `boot.img` skeletons for all 5 kernel versions are **hosted in this
 | 6.6.102 | `TB322FC_1.5.10.096` | 1738713600 | `6.6.102-android15-8-g06bc416365ef-ab14559830-4k` |
 | 6.6.118 | `TB322_ZUXOS_1.5.10.183` | 1738713600 | `6.6.118-android15-8-g350f378eb496-ab14943902-4k` |
 | 6.6.139 | `TB322_ZUXOS_2.5.10.018` | 1738713600 | `6.6.139-android15-8-g5d4cdf2ffe45-ab16023396-4k` |
-| 6.6.144 | `TB322_ZUXOS_2.5.10.018` (reused, no matching firmware) | 1738713600 | same as above |
+| 6.6.144 | `TB322_ZUXOS_2.5.10.018` (reused) | 1738713600 | same as above |
 
-Each is 100663296 bytes (the boot partition size), `SHA256_RSA4096` signed, with a complete AVB footer. Verify with:
+Each is 100663296 bytes, `SHA256_RSA4096`, with a complete AVB footer. **There is no third-party fallback** — deleting a release's `boot.img` turns that version's build red, intentionally.
 
-```bash
-python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
-```
+### Where the tools live
 
-The signing step now has exactly one source: this repository. There is no fallback to any third-party repo, so **deleting a release's boot.img turns that version's build red** — intentionally: better an explicit error than silently signing with somebody else's image.
+`avbtool.py` and `testkey_rsa4096.pem` are vendored in [`scripts/avb/`](scripts/avb/); see the README there for provenance and licensing. The build downloads no signing tools.
 
-Signing steps (the tools and key are vendored in `scripts/avb/`, no download needed; `scripts/sign_boot.py` inherits all of the parameters below from the skeleton automatically):
+### Verifying a signed image
 
 ```bash
-# 1. Take the original boot.img header, patch kernel_size (offset 8, LE u32)
-# 2. Append the new Image, pad to 4096 alignment
-# 3. Re-sign
-python avbtool.py add_hash_footer \
-  --image boot.img \
-  --partition_size 100663296 \
-  --partition_name boot \
-  --algorithm SHA256_RSA4096 \
-  --key testkey_rsa4096.pem \
-  --salt <original salt> \
-  --rollback_index <original value> \
-  --prop com.android.build.boot.os_version:15 \
-  --prop "com.android.build.boot.fingerprint:<original fingerprint>" \
-  --prop com.android.build.boot.security_patch:<original value>
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Image size|Public key|Algorithm|Rollback Index:|Salt|Prop:"
 ```
 
-⚠️ **Some devices only accept 9008/EDL flashing.** Even when the partition is writable and `dd` can open a write handle, the bootloader still performs extra verification on the normal boot path; only EDL bypasses it. Always back up the original `boot.img` first.
+Expected: `Public key (sha1): 2597c218...`, `Image size: 100663296`, `Algorithm: SHA256_RSA4096`, a `Rollback Index` matching the table above, and a `fingerprint` belonging to the target firmware.
 
+### Flashing
+
+⚠️ **This device can only be flashed via 9008/EDL.** Even with a writable partition and a working `dd` handle, the bootloader performs extra verification on the normal boot path; only EDL bypasses it. Back up the original `boot.img` first.
+
+---
+
+## ➕ Adding a New Kernel Version
+
+You need **4 things**: source tarball, official `uname` suffix, official build time, and a signing skeleton. Miss any one and you get an unusable kernel.
+
+### Step 1. Source tarball
+
+```bash
+# find the commit behind a tag
+git ls-remote --tags https://android.googlesource.com/kernel/common \
+  'refs/tags/android15-6.6.139_r00*'
+
+# download via the +archive endpoint (server-side packing)
+curl -L --fail -o 2026-11.tar.gz \
+  "https://android.googlesource.com/kernel/common/+archive/<commit>.tar.gz"
+
+# verify: top level is Makefile with no repo prefix, line endings must be LF
+tar -tzf 2026-11.tar.gz | head -3
+tar -xzOf 2026-11.tar.gz Makefile | sed -n '1,5p' | xxd | head -2
+```
+
+⚠️ **Never use `git archive` on Windows** — Git for Windows converts to CRLF and the SUSFS patch aborts with `different line endings`.
+
+Upload it as a release tagged `common`, filename `<os_patch_level>.tar.gz`:
+
+```bash
+gh release create common 2026-11.tar.gz \
+  --repo <you>/Build_Lenovo_sm8750-y700-4 \
+  --title "common-refs_heads_android15-6.6" --prerelease
+```
+
+(You can skip this: leave `src_asset` empty and the build pulls from the AOSP archive, 1–2 minutes slower.)
+
+### Step 2. Signing skeleton
+
+Dump the official `boot.img` from the device:
+
+```bash
+adb shell su -c "dd if=/dev/block/by-name/boot_a of=/sdcard/boot.img"
+adb pull /sdcard/boot.img
+```
+
+Publish it as a release named after the firmware version:
+
+```bash
+gh release create <firmware> boot.img --repo <you>/Build_Lenovo_sm8750-y700-4 \
+  --title "<firmware> boot.img (signing skeleton)"
+```
+
+The skeleton must be the **full 96 MB with its AVB footer** — truncating the tail leaves `sign_boot.py` unable to read the signing parameters.
+
+### Step 3. Edit the workflow in four places
+
+Search for the previous version number and copy it:
+
+| Location | What to set |
+|----------|-------------|
+| `options` | add the version |
+| first `case` | `os_patch_level` + `releases` (the tag from step 2) + `src_asset` |
+| second `case` | `DEFAULT_SUFFIX` (official `uname -r` minus the `6.6.x` prefix) |
+| third `case` | `KERNEL_TIME` (the time part of the official `uname -v`) |
+
+Both values must be extracted from the skeleton image, never typed from memory:
+
+```bash
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Rollback|Salt|Prop:"
+
+python -c "
+import struct, re
+d = open('boot.img','rb').read()
+ks = struct.unpack('<I', d[8:12])[0]            # header v3/v4: kernel_size @ offset 8
+m = re.search(rb'Linux version [^\x00]{0,160}', d[4096:4096+ks])
+print(m.group(0).decode('utf-8', 'replace'))
+"
+```
+
+`DEFAULT_SUFFIX` is everything after `6.6.139` (including `-4k`); `KERNEL_TIME` is the time from `uname -v` (note the double space in `Aug  5`).
+
+### Step 4. Verify
+
+Run a build and check both artifacts:
+
+```bash
+# 1. is the kernel version string right?
+python -c "
+import re
+print(re.search(rb'Linux version [^\x00]{0,160}', open('kernel','rb').read()).group(0).decode())
+"
+
+# 2. does the signed image exist and carry the right parameters?
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Public key|Rollback|Salt|Prop:"
+```
 
 ---
 
 ## 🐛 Troubleshooting
 
-### Common Issues
+### 1. SUSFS patch reports "does not match the kernel tree"
 
-#### 1. Compilation Failure
+Error: `::error::SUSFS 补丁与当前内核树不匹配, 构建中止`, with `Hunk #1 FAILED at 101` in the log.
 
-**Possible Causes**:
-- Network issues causing dependency download failures
-- Source code conflicts
-- Insufficient memory
+**Cause**: the SUSFS v2.4.0 patch (pinned at `f98f08223bbf`) targets a newer `android15-6.6` tree. `fs/proc/base.c` in `6.6.89` has no `#include <linux/dma-buf.h>` (that include only landed by 6.6.102), so the hunk carries one context line too many and fails. **Only 6.6.89 is affected.**
 
-**Solutions**:
-- Check error messages in Actions logs
-- Try re-running the workflow
-- Clean cache and recompile
+**Handling**: the workflow dry-runs the patch as-is, and on failure calls `scripts/adapt_susfs_patch.py` to drop context lines that do not exist in the target tree, then retries. Only context lines are touched; `+` / `-` lines are never modified. 6.6.102 and newer never enter that branch.
 
-#### 2. SUSFS patch reports "does not match the kernel tree"
-
-Typical error: `::error::SUSFS 补丁与当前内核树不匹配, 构建中止`, with `Hunk #1 FAILED at 101` in the log.
-
-**Cause**: the SUSFS v2.4.0 patch (pinned at commit `f98f08223bbf`) is generated against a newer
-`android15-6.6` tree. `fs/proc/base.c` in `6.6.89` has no `#include <linux/dma-buf.h>` (that include
-only landed in GKI by 6.6.102), so the hunk carries one context line too many and fails to match.
-**Only 6.6.89 is affected**; 102 / 118 / 139 / 144 are fine.
-
-**What the workflow does now**: it dry-runs the patch as-is first; on failure it calls
-`scripts/adapt_susfs_patch.py` to drop context lines that do not exist in the target tree and retries.
-Only context lines are touched — `+` / `-` lines are never modified, so patch semantics are unchanged.
-6.6.102 and newer never enter that branch.
-
-**Manual reproduction** (from the source tree root):
+Manual reproduction:
 
 ```bash
 patch -p1 --dry-run --forward < susfs.patch     # fails
@@ -284,40 +351,49 @@ python3 scripts/adapt_susfs_patch.py susfs.patch .
 patch -p1 --forward < susfs.patch               # passes
 ```
 
-If it still fails after adaptation, the mismatch is not just the include block — handle the `FAILED`
-lines from the log individually.
+### 2. Signing step fails
 
+Three possibilities, and the error says which:
 
-### Log Analysis
+| Error | Cause | Fix |
+|-------|-------|-----|
+| `本仓库没有 <tag> 的 boot.img 骨架` | asset missing from Releases | add it per step 2 above |
+| `boot 签名失败` | `avbtool` error or digest check failed | inspect the `[FAIL]` line; usually a corrupt or truncated skeleton |
+| `digest MISMATCH` | skeleton's salt/algorithm do not match reality | replace with a complete official `boot.img` |
 
-#### Viewing Compilation Logs
+### 3. Build is green but there is no `Boot_*` artifact
 
-1. Go to the **Actions** page
-2. Click on the corresponding workflow run record
-3. Expand each step to view detailed output
-4. Pay special attention to error steps
+This should no longer happen — signing is hard-failing. If you see it, check whether `enable_signed` was turned off.
 
-#### Key Log Markers
+### 4. Compilation failure
+
+- Dependency download failures: re-run
+- Cache corruption: run `Clear_All_Workflow`, then rebuild
+- Source conflicts: find the failing patch step in the log
+
+### Log markers
 
 ```
-[INFO]    - General information
-[SUCCESS] - Successfully completed
-[ERROR]   - Error (requires immediate attention)
+::error::   failure, build aborts
+::warning:: warning, build continues (the feature may have been skipped)
+[INFO]      signing parameters / kernel sizes
+[CHECK]     digest verification result
+[OK]        signing complete
 ```
 
 ---
 
-## 🔗 Related Resources
+## 🔗 Related
 
-- [BakaSU Project](https://github.com/Baka-SU/BakaSU) (formerly ReSukiSU)
-- [SUSFS Project](https://gitlab.com/simonpunk/susfs4ksu)
-- [AOSP Common Kernel](https://android.googlesource.com/kernel/common)
+- [BakaSU](https://github.com/Baka-SU/BakaSU) (formerly ReSukiSU)
+- [SUSFS](https://gitlab.com/simonpunk/susfs4ksu)
+- [AOSP common kernel](https://android.googlesource.com/kernel/common)
 
 ---
 
 ## 📜 License
 
-This project is licensed under the **GPL-3.0** License.
+**GPL-3.0**. `scripts/avb/avbtool.py` is an unmodified AOSP file under MIT; its copyright header is preserved.
 
 ```
 Copyright (C) 2024 qdykernel

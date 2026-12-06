@@ -6,163 +6,262 @@
 
 ## 📖 项目简介
 
-本项目提供基于 **GitHub Actions** 的自动化内核编译工作流，支持 **Lenovo** 搭载 **SM8750** 平台的设备。通过高度集成的脚本，实现一键编译包含 **BakaSU（原 ReSukiSU）**、**SUSFS**、**ADIOS调度**、**ZRAM 增强**、**BBR 网络增强** 等功能的 GKI 内核（已移除 KPM 支持，KSU 内核源始终跟随上游最新 main）。
+基于 **GitHub Actions** 的自动化内核编译工作流，面向 **Lenovo** 搭载 **SM8750** 平台的设备（TB322FC / Y700 四代等）。一键产出带 **BakaSU（原 ReSukiSU）**、**SUSFS**、**ADIOS 调度**、**ZRAM 增强**、**BBR 网络增强** 的 GKI 内核，并自动用 AOSP testkey 重签 `boot.img`。
+
+**签名链路是自包含的**：骨架镜像、`avbtool.py`、测试密钥全部在本仓库内，签名过程不碰任何第三方仓库。签名以外的环节仍会访问外部资源，见 [外部依赖](#外部依赖)。
 
 ### ✨ 主要特性
 
-- 🚀 **全自动化编译** - 基于 GitHub Actions，无需本地环境
-- 🔧 **BakaSU 集成** - 内核侧与管理器版本严格对齐，避免版本错配
-- ⚡ **性能优化** - 集成ADIOS I/O调度补丁
-- 🗜 **ZRAM 增强** - 多压缩流（multi-comp）+ lz4hc 后端 + 默认 zstd，支持空闲页重压缩与写回
-- 🌐 **BBR 网络增强** - 默认拥塞控制切到 BBR，默认队列切到 fq
-- 📂 **NoMount（可选，默认关）** - VFS 层路径重定向元模块，不挂载、不污染 `/proc/mounts`，按需开启
-- 💾 **ccache 缓存** - 智能缓存管理，首次编译使用公共缓存提速 50%，二次编译提速 80%
-- 🔐 **AOSP testkey 签名** - 自动重签 `boot.img`，部分机型无需解锁 BL 即可刷入
+- 🚀 **全自动化** - 云端编译，本地零环境
+- 🔧 **BakaSU 集成** - 内核侧源码与管理器 APK 版本严格对齐
+- ⚡ **ADIOS I/O 调度** - 内置补丁，构建时可选
+- 🗜 **ZRAM 增强** - multi-comp + lz4hc 后端 + 默认 zstd，支持空闲页重压缩与写回
+- 🌐 **BBR 网络增强** - 默认拥塞控制切 bbr，默认队列切 fq
+- 📂 **NoMount（可选，默认关）** - VFS 层路径重定向元模块，不产生挂载、不污染 `/proc/mounts`
+- 🔐 **AOSP testkey 签名** - 自动重签 `boot.img`，AVB 参数从官方骨架继承，**不需要解锁 BL**
+- 🧩 **签名链路自包含** - 骨架、工具、密钥都在本仓库，无外部依赖
 
 ---
 
 ## 🎯 快速开始
 
-### 方式一：GitHub Actions 云编译（推荐）
+### 步骤 1. Fork 本仓库
 
-#### 步骤 1. Fork 本仓库
+Fork 之后 **Releases 不会一起复制**。如果要用签名功能，需要按 [骨架来源](#骨架来源) 一节把 5 个骨架重新上传到你自己的仓库（或者直接用原仓库跑，签名产物照样能下）。
 
-点击仓库右上角的 **Fork** 按钮，将本仓库复制到你自己的 GitHub 账户。
+### 步骤 2. 运行工作流
 
-#### 步骤 2. 运行工作流
-
-1. 进入你 Fork 的仓库
-2. 点击 **Actions** 标签页
-3. 选择对应的工作流（见下方说明）
-4. 点击 **Run workflow** 按钮
-5. 填写编译参数
-6. 等待编译完成（首次构建约12分钟）
-7. 在 **Artifacts** 中下载编译产物
+1. 进入仓库 → **Actions** → 选择 `Build_Lenovo_sm8750`
+2. 点 **Run workflow**，选内核版本、按需开关功能
+3. 等待完成（实测 **6~8 分钟**，有无 ccache 差别约 1 分钟）
+4. 在 **Artifacts** 里下载产物
 
 ### 📋 可用工作流
 
 | 工作流 | 说明 |
 |--------|------|
-| [Build_Lenovo_sm8750.yml](.github/workflows/Build_Lenovo_sm8750.yml) | 完整内核编译（含 BakaSU、SUSFS、ADIOS 等） |
-| [Clear_All_Workflow.yml](.github/workflows/Clear_All_Workflow.yml) | 清理工作流运行记录，保持 Actions 界面整洁 |
+| [Build_Lenovo_sm8750.yml](.github/workflows/Build_Lenovo_sm8750.yml) | 完整内核编译 |
+| [Clear_All_Workflow.yml](.github/workflows/Clear_All_Workflow.yml) | 清理运行记录与 ccache |
+
+### 📦 产物说明
+
+| 工件名 | 内容 |
+|--------|------|
+| `kernel_image_<版本>` | 裸 `Image`，未签名 |
+| `Boot_<KSU版本>_<内核版本>_ReSukiSU_AOSP_Signed` | 已签名的 `boot.img`，96 MB，可直接 EDL 刷入 |
+| `BakaSU_Manager_<版本>` | BakaSU 管理器 APK（勾选 `enable_ksu_apk` 时才有） |
+
+> 工件名里的 `ReSukiSU` 是历史遗留命名，实际内核侧是 BakaSU。
 
 ---
 
 ## 📦 支持的内核版本
 
-| 内核版本 | 对应固件 | `os_patch_level` | 源码来源 |
-|---------|---------|------------------|---------|
-| 6.6.89 | ColorOS 16.0.400 OPD | `2025-06` | 上游 `common` release |
-| 6.6.102 | TB322FC_1.5.10.096 | `2025-10` | 上游 `common` release |
-| 6.6.118 | TB322_ZUXOS_1.5.10.183 | `2026-01` | 上游 `common` release |
-| 6.6.139 | TB322_ZUXOS_2.5.10.018 | `2026-11` | 本仓库 `common` release |
-| 6.6.144 | 无（AOSP 当前最新 GKI，联想无对应固件） | `2026-11` | AOSP `+archive` 直拉 |
+| 内核版本 | 对应固件 | `os_patch_level` | 源码来源 | 签名骨架 |
+|---------|---------|------------------|---------|---------|
+| 6.6.89 | ColorOS 16.0.400 OPD | `2025-06` | 上游 `common` release | `ColorOS_16_400_OPD_Boot` |
+| 6.6.102 | TB322FC_1.5.10.096 | `2025-10` | 上游 `common` release | `TB322FC_1.5.10.096` |
+| 6.6.118 | TB322_ZUXOS_1.5.10.183 | `2026-01` | 上游 `common` release | `TB322_ZUXOS_1.5.10.183` |
+| 6.6.139 | TB322_ZUXOS_2.5.10.018 | `2026-11` | 本仓库 `common` release | `TB322_ZUXOS_2.5.10.018` |
+| 6.6.144 | 无（AOSP 当前最高 GKI） | `2026-11` | AOSP `+archive` 直拉 | `TB322_ZUXOS_2.5.10.018`（复用） |
 
-源码地址按 `src_asset` 自动分流：有预打包走 release，没有就直接从 `android.googlesource.com` 拉归档。
+源码地址按 `src_asset` 分流：有预打包走 release，为空则直接从 `android.googlesource.com` 拉归档。
 
-> 上游维护者已于 2026-11 停止更新，`6.6.139` 及之后的版本需自行维护源码包。
+> 上游维护者已于 2026-11 停止更新，`6.6.139` 及之后的源码包由本仓库自行维护。
 
-**关于 `6.6.144`**：这是 `android15-6.6` 分支当前最高版本（上游 Linux LTS 已到 6.6.163，AOSP 只合并到 144）。KMI 与 6.6.139 完全一致，vendor 模块可直接用。差异：
+### 外部依赖
 
-- 没有预打包源码，每次构建从 `android.googlesource.com` 直拉（约 238MB，慢 1~2 分钟）
-- **版本串格式（2026-11-29 起）**：没有对应官核固件，`CONFIG_LOCALVERSION` 沿用官方长格式，`uname -r` 输出为
-  `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`。前缀 `6.6.144` 是真实版本；后缀里的 `g5d4cdf2ffe45` / `ab16023396` 是 6.6.139 那次官方构建的 commit 与 build ID，不是 144 的。
-- 历史：同日曾临时把 `SUBLEVEL` 改成 139，让版本串与官方 139 完全一致；按设备所有者要求已还原为真实的 144 前缀（详见 `Set Kernel name` 步骤上方的注释记录）
-- `uname -v` 沿用 6.6.139 官方构建时间，输出 `#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026`（与官方 139 逐字一致，`Aug` 与 `5` 之间是两个空格）；需要自定义内核名/时间就用 `custom_kernel_suffix` / `custom_kernel_time`
-- 签名骨架仍复用 `TB322_ZUXOS_2.5.10.018`（AVB 参数跟设备走，跟内核版本无关）
+签名之外仍有外部资源参与，列清楚方便判断故障来源：
+
+| 资源 | 来源 | 失败后果 |
+|------|------|---------|
+| 源码 89 / 102 / 118 | 上游 `qdykernel/Build_Lenovo_sm8750` 的 `common` release | 自动回退 AOSP 归档 |
+| 源码 139 | 本仓库 `common` release | 自动回退 AOSP 归档 |
+| 源码 144 | 仅 AOSP 归档 | 直接中止 |
+| 公共 ccache | `showdo/Public_Ccache`（可用仓库变量 `PUBLIC_CACHE_REPO` 覆盖） | 无缓存，慢 1~2 分钟 |
+| SUSFS 补丁 | `simonpunk/susfs4ksu` @ `f98f08223bbf` | 中止 |
+| Unicode 补丁 | `ITxiao6666/Unicode_bypass_Fix` | 仅警告 |
+| ADIOS 补丁 | 本仓库 `patch/adios_ioscheduler.patch` | 仅警告 |
+| BakaSU 内核源码 | `Baka-SU/BakaSU` main | 中止 |
+| BakaSU 管理器 APK | `nightly.link` 的官方 CI 产物 | 仅警告，跳过 APK |
+| NoMount 元模块 ZIP | `maxsteeel/nomount` | 取不到时回退固定版本 v2.3.1 |
+| 签名骨架 / 签名工具 | **本仓库**（Release + `scripts/avb/`） | 中止 |
+
+### 关于 6.6.144
+
+`android15-6.6` 分支的当前最高版本（上游 Linux LTS 已到 6.6.163，AOSP 只合到 144）。KMI 与 6.6.139 完全一致，vendor 模块可直接用。
+
+- 无预打包源码，每次从 `android.googlesource.com` 直拉（约 238 MB，慢 1~2 分钟）
+- 无对应官核固件，`CONFIG_LOCALVERSION` 沿用 6.6.139 的官方长格式，`uname -r` 为
+  `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`。**前缀 `6.6.144` 是真实版本**；后缀里的 `g5d4cdf2ffe45` / `ab16023396` 是 6.6.139 那次官方构建的 commit 与 build ID，不是 144 的
+- `uname -v` 沿用 6.6.139 官方构建时间：`#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026`（`Aug` 与 `5` 之间是两个空格，与官方逐字一致）
+- 历史上曾把 `SUBLEVEL` 临时改成 139 伪装成官方版本串，后按设备所有者要求还原为真实 144 前缀，记录见 workflow 中 `Set Kernel name` 步骤上方的注释
 
 ---
 
-## 🔧 高级功能
+## 🔧 编译选项
 
-### 自定义编译选项
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `kernel_version` | `6.6.89` | 要编译的内核版本 |
+| `custom_kernel_suffix` | 空 | 自定义内核名后缀，留空用官核值 |
+| `custom_kernel_time` | 空 | 自定义编译时间，留空用官核值 |
+| `enable_bbg` | 开 | BBG 基带守护 |
+| `enable_Adios` | 开 | ADIOS I/O 调度器 |
+| `enable_susfs` | 开 | SUSFS v2.4.0（`simonpunk/susfs4ksu` @ `f98f08223bbf`，`gki-android15-6.6` 分支），同时把 KSU 钩子切到 Inline Hook |
+| `enable_ksu_apk` | 开 | 附带 BakaSU Manager APK，并把内核侧 KSU 源码对齐到同一版本提交 |
+| `enable_zw_fix` | 开 | Unicode 零宽绕过修复（CVE-2024-43093 / CVE-2024-50089） |
+| `enable_zram` | 开 | ZRAM 增强，详见下文 |
+| `enable_bbr` | 开 | BBR 网络增强，详见下文 |
+| `enable_nomount` | 关 | 内建 NoMount 元模块 |
+| `enable_signed` | 开 | 用 AOSP testkey 重签 `boot.img` |
+| `enable_release` | 关 | 把产物发布到 GitHub Releases |
 
-在工作流运行时，您可以配置以下参数：
+### 失败策略
 
-- **kernel_version**: 选择要编译的内核版本（`6.6.89` / `6.6.102` / `6.6.118` / `6.6.139` / `6.6.144`）
-- **custom_kernel_suffix**: 自定义内核名称后缀（留空则使用对应官核的 `uname -r` 后缀）
-- **custom_kernel_time**: 自定义内核编译时间（留空则使用对应官核的时间戳）
-- **enable_bbg**: 是否集成 BBG 基带守护（默认开启）
-- **enable_Adios**: 是否启用 ADIOS I/O 调度器（默认开启）
-- **enable_susfs**: 是否启用 SUSFS（默认开启）。内核侧补丁取自 `simonpunk/susfs4ksu` 的 `gki-android15-6.6` 分支，固定 commit `f98f08223bbf`，版本 **v2.4.0**；启用时会自动把 KSU 钩子模式切到 SUSFS Inline Hook
-- **enable_ksu_apk**: 是否附带 BakaSU Manager APK（默认开启）。产物取自 **官方 CI 最新构建**（`nightly.link` 的 `Manager-release`，免登录），内含 `arm64-v8a` 与 `universal`。开启时会解析该 APK 的版本号，并把**内核侧 KSU 源码对齐到同一版本对应的提交**，因此内核与管理器版本严格一致（而非各走各的 main）。APK 由官方密钥签名，可直接覆盖安装官方发布版；本仓库不再自建签名。若下载失败会跳过 APK 并给出提示，内核照常构建
-- **enable_zw_fix**: 是否应用 Unicode 零宽绕过修复补丁（CVE-2024-43093/CVE-2024-50089，默认开启，补丁自动从上游 ITxiao6666/Unicode_bypass_Fix 获取）
-- **enable_zram**: 是否启用 ZRAM 增强（默认开启）。在 GKI 自带的 `ZRAM=m` + `ZRAM_WRITEBACK` + `ZRAM_MULTI_COMP` 基础上补齐：`CONFIG_CRYPTO_LZ4HC=y`（lz4hc 后端）、`CONFIG_ZRAM_DEF_COMP_ZSTD=y`（默认 zstd）、`CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y`（空闲页重压缩前置）、`CONFIG_ZSMALLOC_STAT=y` / `CONFIG_ZRAM_MEMORY_TRACKING=y`（debugfs 统计）。开启后 zram 可选 `lzo-rle` / `lz4` / `lz4hc` / `zstd` 四种后端
-- **enable_bbr**: 是否启用 BBR 网络增强（默认开启）。GKI 本来就把 `TCP_CONG_BBR` 和 `NET_SCH_FQ` 编进去了，但默认拥塞控制仍是 cubic、默认 qdisc 仍是 fq_codel；开启后写入 `CONFIG_DEFAULT_BBR=y` + `CONFIG_DEFAULT_FQ=y`，内核默认走 BBR + fq
-- **enable_nomount**: 是否内建 NoMount（**默认关闭**）。把 `maxsteeel/nomount` 的 `kernel/src` 拷进内核树（`fs/nomount`），打开 `CONFIG_NOMOUNT=y`，随构建产物附赠官方元模块 ZIP。NoMount 在 VFS 层做路径重定向，不产生任何 mount、不写真实分区，对只读 erofs 同样有效；支持 UID 隔离，可让银行/风控类 App 看到原版文件系统。它与 meta-overlayfs 互斥（KernelSU 同一时间只允许一个元模块），且直接改 dcache，属于研究性质的功能，所以默认不开
-- **enable_signed**: 是否用 AOSP testkey 重签 `boot.img`（默认开启）。需要用对应固件的官方 `boot.img` 作为骨架。**骨架缺失、签名工具下载失败或签名本身失败，都会让构建直接失败**，不再"打条提示然后照常产出"——避免出现绿色的构建但 Artifacts 里只有 `kernel_image` 没有 `Boot_*`。真的不需要签名就把这个开关关掉
-- **enable_release**: 是否把本次产物发布到 **GitHub Releases**（默认关闭）。开启后会创建 tag 为 `KSU<版本>-<内核版本>-<运行号>` 的 Release，附带 `Image`、已签名的 `boot.img` 以及 Manager APK（若有），正文自动写入内核版本、KSU 版本、提交哈希和功能开关状态；重复运行会先清理同名 Release，保证幂等
+不是所有步骤都是"失败就红"，这点容易踩坑，明确写出来：
 
-### 🗜 ZRAM 与 BBR 运行时调优
+| 步骤 | 失败时 |
+|------|--------|
+| SUSFS 补丁 | **构建中止**（先按目标树自动适配上下文重试一次，仍失败才中止） |
+| boot 签名 | **构建中止**（骨架缺失、`avbtool` 报错、digest 校验不过都算） |
+| 源码获取 | 预打包失败会**自动回退** AOSP 归档；两者都失败才中止 |
+| ADIOS / Unicode 补丁 | 只打 `::warning::`，构建继续 |
+| BakaSU APK 下载 | 只打 `::warning::`，跳过 APK，内核照常构建 |
 
-内核侧只负责把能力和默认值打开，具体参数在设备上按需调整：
+签名是刻意做成硬失败的：以前骨架取不到会"警告一下继续跑"，结果构建是绿的、Artifacts 里却没有 `Boot_*`，很容易误判成签好了。现在宁可红。
+
+### ZRAM 增强
+
+GKI 自带 `ZRAM=m` + `ZRAM_WRITEBACK` + `ZRAM_MULTI_COMP`，缺的是后端和默认值，开启后补齐：
+
+```
+CONFIG_CRYPTO_LZ4HC=y              # 第四种压缩后端
+CONFIG_ZRAM_DEF_COMP_ZSTD=y        # 默认算法 lzo-rle → zstd
+CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y   # 空闲页重压缩的前提
+CONFIG_ZSMALLOC_STAT=y             # select DEBUG_FS
+CONFIG_ZRAM_MEMORY_TRACKING=y
+```
+
+运行时调优：
 
 ```bash
-# 查看 zram 当前算法与多压缩流配置
-cat /sys/block/zram0/comp_algorithm          # 带 [] 的是当前算法
-cat /sys/block/zram0/multi_comp               # 形如 "zstd lz4hc"
+cat /sys/block/zram0/comp_algorithm      # 带 [] 的是当前算法
+cat /sys/block/zram0/multi_comp          # 形如 "zstd lz4hc"
 
-# 换成 lz4hc 主压缩 + zstd 二级重压缩（需先 swapoff）
+# 换 lz4hc 主压缩 + zstd 二级重压缩（需先 swapoff）
 swapoff /dev/block/zram0
 echo lz4hc > /sys/block/zram0/comp_algorithm
 echo "lz4hc zstd" > /sys/block/zram0/multi_comp
 mkswap /dev/block/zram0 && swapon /dev/block/zram0
-
-# 确认 BBR 生效
-sysctl net.ipv4.tcp_congestion_control       # 应为 bbr
-sysctl net.core.default_qdisc                # 应为 fq
 ```
 
-> `CONFIG_ZRAM_TRACK_ENTRY_ACTIME` 是空闲页重压缩的前提，没有它 `multi_comp` 的二级算法不会被触发。
+> 没有 `ZRAM_TRACK_ENTRY_ACTIME`，`multi_comp` 的二级算法不会被触发。
 
-### 📂 NoMount 使用说明（需手动勾选）
+### BBR 网络增强
 
-构建时勾上 `enable_nomount` 才会产出，产物里会多一个 `NoMount_Metamodule_vX.Y.Z` 工件：
+GKI 本来就把 `TCP_CONG_BBR` 和 `NET_SCH_FQ` 编进去了，但默认拥塞控制仍是 cubic、默认 qdisc 仍是 fq_codel。开启后写入 `CONFIG_DEFAULT_BBR=y` + `CONFIG_DEFAULT_FQ=y`（都是 choice 成员，直接改 `CONFIG_DEFAULT_TCP_CONG` 字符串无效）。
 
-1. 先在 KernelSU / BakaSU 管理器里**卸载 meta-overlayfs**（KernelSU 同一时间只允许一个元模块）
+```bash
+sysctl net.ipv4.tcp_congestion_control   # 应为 bbr
+sysctl net.core.default_qdisc            # 应为 fq
+```
+
+### NoMount（需手动勾选）
+
+勾上 `enable_nomount` 后，会把 `maxsteeel/nomount` 的 `kernel/src` 拷进内核树（`fs/nomount`），打开 `CONFIG_NOMOUNT=y`，并附赠官方元模块 ZIP：
+
+1. 先在 KernelSU / BakaSU 管理器里**卸载 meta-overlayfs**（同一时间只允许一个元模块）
 2. 刷入 `NoMount-metamodule.zip`
-3. 重启。内核侧 `CONFIG_NOMOUNT=y` 已内建，脚本里 `nm version` 能直接通，不会去 `insmod` 那个 `.ko`
-4. 之后正常装模块，`system/` 下的文件由 VFS 重定向注入，`/proc/mounts` 里看不到任何新增挂载
+3. 重启。内核侧已内建，脚本里 `nm version` 直接通过，不会 `insmod` 那个 `.ko`
+4. 之后正常装模块，`system/` 下的文件由 VFS 重定向注入，`/proc/mounts` 里看不到新增挂载
 
-ZIP 里的 `lkm/nomount.ko` 是给标准 GKI 用的；本内核已经内建，用不到它，留着只是方便你换内核时复用。
+ZIP 里的 `lkm/nomount.ko` 是给标准 GKI 用的，本内核用不到，留着方便换内核时复用。
 
-> 该功能直接改 dcache 的 dentry 操作，属于研究性质。不勾选时内核完全不含相关代码，零影响。
+> 该功能直接改 dcache 的 dentry 操作，属研究性质。不勾选时内核完全不含相关代码。
 
-#### 使用公共缓存
+### ccache
 
-项目会自动从公共缓存仓库下载预编译缓存，首次编译也能享受加速效果。
+构建会从公共缓存仓库拉预编译缓存。构建耗时超过 8 分钟时自动清理旧缓存，避免占用 GitHub 存储；也可手动跑 [Clear_All_Workflow](.github/workflows/Clear_All_Workflow.yml)。
 
-#### 清理旧缓存
+---
 
-当构建时间超过 8 分钟时，会自动清理旧的 ccache 缓存，避免占用过多 GitHub 存储空间。也可手动运行 [Clear_All_Workflow](.github/workflows/Clear_All_Workflow.yml) 工作流清理全部缓存。
+## 🔐 boot.img 签名
+
+`boot.img` 末尾有 AVB footer，签名密钥决定 bootloader 是否放行。联想这批设备的 AVB 链用的是 **AOSP 公开测试密钥**：
+
+```
+公钥 sha1: 2597c218aae470a130f61162feaae70afd97f011
+算法:      SHA256_RSA4096
+```
+
+`vbmeta` 里 `boot` 是 **Chain Partition** 描述符（只校验公钥、不校验内容），所以用同一把密钥重签的 `boot.img` 可以直接刷，**不需要解锁 BL**，也**不需要动 vbmeta**。
+
+签名参数必须从原 `boot.img` 继承，不能自己编：
+
+| 参数 | 来源 |
+|------|------|
+| `partition_size` | 原 boot 分区大小（本机型 100663296） |
+| `algorithm` | 原 AVB 算法 |
+| `rollback_index` | 原 boot 的防回滚计数器 |
+| `salt` | 原 boot 的 hash salt |
+| `props` | 原 boot 的 os_version / fingerprint / security_patch |
+
+### 骨架来源
+
+5 个版本的官方 `boot.img` 骨架**全部托管在本仓库 Release**，构建时只从这里取：
+
+| 内核版本 | release tag | rollback_index | 骨架内 `uname -r` |
+|---|---|---|---|
+| 6.6.89 | `ColorOS_16_400_OPD_Boot` | 0 | `6.6.89-android15-8-g14220ae4ce65-ab13680582-4k` |
+| 6.6.102 | `TB322FC_1.5.10.096` | 1738713600 | `6.6.102-android15-8-g06bc416365ef-ab14559830-4k` |
+| 6.6.118 | `TB322_ZUXOS_1.5.10.183` | 1738713600 | `6.6.118-android15-8-g350f378eb496-ab14943902-4k` |
+| 6.6.139 | `TB322_ZUXOS_2.5.10.018` | 1738713600 | `6.6.139-android15-8-g5d4cdf2ffe45-ab16023396-4k` |
+| 6.6.144 | `TB322_ZUXOS_2.5.10.018`（复用） | 1738713600 | 同上 |
+
+每个都是 100663296 字节、`SHA256_RSA4096`、带完整 AVB footer。**取不到就直接失败，没有第三方回退**——删掉某个 release 的 `boot.img`，对应版本的构建就会变红，这是有意的。
+
+### 工具来源
+
+`avbtool.py` 和 `testkey_rsa4096.pem` 已 vendor 在 [`scripts/avb/`](scripts/avb/)，来源与许可见该目录的 README。构建不下载任何签名工具。
+
+### 校验签好的镜像
+
+```bash
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Image size|Public key|Algorithm|Rollback Index:|Salt|Prop:"
+```
+
+正常输出应满足：`Public key (sha1): 2597c218...`、`Image size: 100663296`、`Algorithm: SHA256_RSA4096`、`Rollback Index` 与上表一致、`fingerprint` 是目标固件。
+
+### 刷入
+
+⚠️ **本机型只能 9008/EDL 刷入**。即使分区可写、`dd` 能打开写句柄，bootloader 在正常启动路径上仍有额外校验，只有 EDL 写闪存能绕过。刷前务必备份原 `boot.img`。
 
 ---
 
 ## ➕ 添加新的内核版本
 
-新增一个内核版本需要三样东西：**源码包**、**官核 uname 后缀**、**官核编译时间**。缺一样都编不出可用的内核。
+需要 **4 样东西**：源码包、官核 `uname` 后缀、官核编译时间、签名骨架。缺任何一样都产不出可用内核。
 
-### 第 1 步：准备源码包
-
-从 AOSP 官方源下载对应 tag 的源码树（**必须是 LF 行尾**）：
+### 第 1 步：源码包
 
 ```bash
-# 查 tag 对应的 commit
+# 查 tag 对应 commit
 git ls-remote --tags https://android.googlesource.com/kernel/common \
   'refs/tags/android15-6.6.139_r00*'
 
-# 下载（官方 +archive 接口，服务端从 git 对象打包）
+# 下载（+archive 接口，服务端从 git 对象打包）
 curl -L --fail -o 2026-11.tar.gz \
   "https://android.googlesource.com/kernel/common/+archive/<commit>.tar.gz"
 
-# 校验：顶层直接是 Makefile，无仓库前缀；行尾必须是 LF
+# 校验：顶层直接是 Makefile，无仓库前缀，行尾必须是 LF
 tar -tzf 2026-11.tar.gz | head -3
 tar -xzOf 2026-11.tar.gz Makefile | sed -n '1,5p' | xxd | head -2
 ```
 
-⚠️ **不要用 `git archive` 在 Windows 上打包**——Git for Windows 会把文本文件转成 CRLF，导致 SUSFS 补丁报 `different line endings` 而中止构建。必须加 `-c core.autocrlf=false -c core.eol=lf`。
+⚠️ **不要在 Windows 上用 `git archive` 打包**——Git for Windows 会转成 CRLF，SUSFS 补丁会报 `different line endings` 直接中止。
 
-### 第 2 步：上传到本仓库 Release
+然后传到本仓库 Release，tag 必须是 `common`，文件名是 `<os_patch_level>.tar.gz`：
 
 ```bash
 gh release create common 2026-11.tar.gz \
@@ -170,146 +269,81 @@ gh release create common 2026-11.tar.gz \
   --title "common-refs_heads_android15-6.6" --prerelease
 ```
 
-tag 必须是 `common`，文件名必须是 `<os_patch_level>.tar.gz`。
+（想跳过这步也可以：把 `src_asset` 留空，构建会直接从 AOSP 拉归档，只是慢 1~2 分钟。）
+
+### 第 2 步：签名骨架
+
+从设备 dump 出官方 `boot.img`：
+
+```bash
+adb shell su -c "dd if=/dev/block/by-name/boot_a of=/sdcard/boot.img"
+adb pull /sdcard/boot.img
+```
+
+建一个以固件版本命名的 release：
+
+```bash
+gh release create <固件版本号> boot.img --repo <你的用户名>/Build_Lenovo_sm8750-y700-4 \
+  --title "<固件版本号> boot.img（签名骨架）"
+```
+
+骨架必须**完整 96 MB、带 AVB footer**，不能截掉尾部，否则 `sign_boot.py` 读不到签名参数。
 
 ### 第 3 步：改 workflow 四处
 
-`.github/workflows/Build_Lenovo_sm8750.yml` 里搜索上一个版本号，照抄改四处：
+搜索上一个版本号，照抄改四处：
 
 | 位置 | 内容 |
 |------|------|
 | `options` | 加版本号 |
-| 第一个 `case` | `os_patch_level` + `releases`（固件版本号） |
+| 第一个 `case` | `os_patch_level` + `releases`（填第 2 步的 release tag）+ `src_asset` |
 | 第二个 `case` | `DEFAULT_SUFFIX`（官核 `uname -r` 去掉 `6.6.x` 的部分） |
-| 第三个 `case` | `KERNEL_TIME`（官核 `uname -v` 的时间） |
+| 第三个 `case` | `KERNEL_TIME`（官核 `uname -v` 里的时间） |
 
-后三个参数只能从**对应固件的官方 boot.img** 里提取：
+后两个参数只能从骨架镜像里抠，不要凭记忆填：
 
 ```bash
-# 从设备上取（需要 root）
-adb shell su -c "dd if=/dev/block/by-name/boot_a of=/sdcard/boot.img"
-adb pull /sdcard/boot.img
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Rollback|Salt|Prop:"
 
-# 从内核镜像里读版本字符串
 python -c "
-import re
+import struct, re
 d = open('boot.img','rb').read()
-print(re.search(rb'Linux version [^\x00]{0,120}', d).group(0).decode())
+ks = struct.unpack('<I', d[8:12])[0]            # header v3/v4: kernel_size @ offset 8
+m = re.search(rb'Linux version [^\x00]{0,160}', d[4096:4096+ks])
+print(m.group(0).decode('utf-8', 'replace'))
 "
 ```
 
-`DEFAULT_SUFFIX` 就是 `6.6.139` 后面那一段（含 `-4k`）。`KERNEL_TIME` 用 `uname -v` 的输出。
+`DEFAULT_SUFFIX` 是 `6.6.139` 后面那一段（含 `-4k`），`KERNEL_TIME` 用 `uname -v` 的时间部分（注意 `Aug  5` 是两个空格）。
 
 ### 第 4 步：验证
 
-跑一次构建，下载 `kernel_image_<版本>`，确认里面的版本字符串和设备一致：
+跑一次构建，两个产物都要检查：
 
 ```bash
+# 1. 内核版本串对不对
 python -c "
 import re
-d = open('kernel','rb').read()
-print(re.search(rb'Linux version [^\x00]{0,120}', d).group(0).decode())
+print(re.search(rb'Linux version [^\x00]{0,160}', open('kernel','rb').read()).group(0).decode())
 "
+
+# 2. 签名产物是否存在、参数是否继承正确
+python3 scripts/avb/avbtool.py info_image --image boot.img | grep -E "Public key|Rollback|Salt|Prop:"
 ```
-
----
-
-## 🔐 boot.img 签名说明
-
-Android 的 `boot.img` 末尾有 AVB footer，签名用的密钥决定了 bootloader 是否放行。
-
-联想这批设备（Y700 三代/四代等）的 AVB 链用的是 **AOSP 公开测试密钥**：
-
-```
-公钥 sha1: 2597c218aae470a130f61162feaae70afd97f011
-算法:      SHA256_RSA4096
-```
-
-所以用同一把 testkey 重签的 `boot.img` 可以直接刷入，**不需要解锁 BL**。密钥本身是通用的（AOSP 源码里就有），但签名参数必须继承自原 `boot.img`：
-
-| 参数 | 来源 |
-|------|------|
-| `partition_size` | 原 boot 分区大小（如 100663296） |
-| `algorithm` | 原 AVB 算法 |
-| `rollback_index` | 原 boot 的防回滚计数器 |
-| `salt` | 原 boot 的 hash salt |
-| `props` | 原 boot 的 os_version / fingerprint / security_patch |
-
-另外 `vbmeta` 里 `boot` 是 **Chain Partition** 描述符（只校验公钥，不校验内容），所以**换 boot 不需要动 vbmeta**。
-
-### 骨架来源
-
-5 个内核版本的官方 `boot.img` 骨架**全部托管在本仓库的 Release 里**，构建时直接拉本仓库，不依赖任何第三方仓库：
-
-| 内核版本 | release tag | rollback_index | 骨架里的 `uname -r` |
-|---|---|---|---|
-| 6.6.89 | `ColorOS_16_400_OPD_Boot` | 0 | `6.6.89-android15-8-g14220ae4ce65-ab13680582-4k` |
-| 6.6.102 | `TB322FC_1.5.10.096` | 1738713600 | `6.6.102-android15-8-g06bc416365ef-ab14559830-4k` |
-| 6.6.118 | `TB322_ZUXOS_1.5.10.183` | 1738713600 | `6.6.118-android15-8-g350f378eb496-ab14943902-4k` |
-| 6.6.139 | `TB322_ZUXOS_2.5.10.018` | 1738713600 | `6.6.139-android15-8-g5d4cdf2ffe45-ab16023396-4k` |
-| 6.6.144 | `TB322_ZUXOS_2.5.10.018`（复用，无对应固件） | 1738713600 | 同上 |
-
-每个都是 100663296 字节（boot 分区大小）、`SHA256_RSA4096` 签名、带完整 AVB footer。校验方式：
-
-```bash
-python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
-```
-
-workflow 的签名步骤只认本仓库这一个来源：取不到就直接失败，不再回退到第三方仓库。所以**删掉某个 release 的 boot.img 会让对应版本的构建变红**，这是有意的——宁可报错，也不要拿别人的镜像悄悄签出一个来路不明的产物。
-
-签名流程（工具与密钥已 vendor 在 `scripts/avb/`，不需要另外下载；`scripts/sign_boot.py` 会把下面这套参数自动从骨架里继承）：
-
-```bash
-# 1. 取原 boot.img 的 header，改 kernel_size（offset 8，LE u32）
-# 2. 拼接新 Image，按 4096 对齐补零
-# 3. 重签
-python avbtool.py add_hash_footer \
-  --image boot.img \
-  --partition_size 100663296 \
-  --partition_name boot \
-  --algorithm SHA256_RSA4096 \
-  --key testkey_rsa4096.pem \
-  --salt <原 salt> \
-  --rollback_index <原值> \
-  --prop com.android.build.boot.os_version:15 \
-  --prop "com.android.build.boot.fingerprint:<原 fingerprint>" \
-  --prop com.android.build.boot.security_patch:<原值>
-```
-
-⚠️ **部分机型只能用 9008/EDL 刷入**。即使分区可写、`dd` 也能打开写句柄，bootloader 在正常启动路径上仍有额外校验，只有 EDL 写闪存能绕过。刷前务必备份原 `boot.img`。
-
 
 ---
 
 ## 🐛 故障排除
 
-### 常见问题
+### 1. SUSFS 补丁报「与当前内核树不匹配」
 
-#### 1. 编译失败
+报错：`::error::SUSFS 补丁与当前内核树不匹配, 构建中止`，日志里是 `Hunk #1 FAILED at 101`。
 
-**可能原因**:
-- 网络问题导致依赖下载失败
-- 源代码存在冲突
-- 内存不足
+**原因**：SUSFS v2.4.0 补丁（固定 commit `f98f08223bbf`）是对着较新的 `android15-6.6` 树生成的。`6.6.89` 的 `fs/proc/base.c` 没有 `#include <linux/dma-buf.h>`（该 include 到 6.6.102 才进 GKI），hunk 上下文多一行，匹配不上就判死。**只有 6.6.89 受影响**。
 
-**解决方案**:
-- 检查 Actions 日志中的错误信息
-- 尝试重新运行工作流
-- 清理缓存后重新编译
+**处理**：工作流先原样 `dry-run`，失败后调用 `scripts/adapt_susfs_patch.py` 把目标树里根本不存在的上下文行剔掉再重试——只动上下文行，`+` / `-` 行不碰。102 及以上不会进这个分支。
 
-#### 2. SUSFS 补丁报「与当前内核树不匹配」
-
-典型报错：`::error::SUSFS 补丁与当前内核树不匹配, 构建中止`，日志里是 `Hunk #1 FAILED at 101`。
-
-**原因**：SUSFS v2.4.0 的补丁（固定 commit `f98f08223bbf`）是对着较新的 `android15-6.6` 树生成的。
-`6.6.89` 的 `fs/proc/base.c` 里没有 `#include <linux/dma-buf.h>`（这个 include 到 6.6.102 才进 GKI），
-hunk 的上下文多出一行，匹配不上就判死。**只有 6.6.89 受影响**，102 / 118 / 139 / 144 都正常。
-
-**现在的处理**：工作流先按原样 `dry-run`，失败后调用 `scripts/adapt_susfs_patch.py`
-把目标树里根本不存在的上下文行剔掉再重试——只动上下文行，`+` / `-` 行一律不碰，补丁语义不变。
-6.6.102 及以上不会走到这个分支，行为零变化。
-
-**手动复现**（在源码树根目录）：
+手动复现：
 
 ```bash
 patch -p1 --dry-run --forward < susfs.patch     # 失败
@@ -317,24 +351,34 @@ python3 scripts/adapt_susfs_patch.py susfs.patch .
 patch -p1 --forward < susfs.patch               # 通过
 ```
 
-如果适配后仍然失败，说明不只是 include 块的问题，需要按日志里的 `FAILED` 行单独处理。
+### 2. 签名步骤失败
 
+三种可能，报错里会直接说明：
 
-### 日志分析
+| 报错 | 原因 | 解决 |
+|------|------|------|
+| `本仓库没有 <tag> 的 boot.img 骨架` | Release 里没这个资产 | 按「添加新版本」第 2 步补 |
+| `boot 签名失败` | `avbtool` 报错或 digest 校验不过 | 看上面 `[FAIL]` 行；多半是骨架损坏或被截断 |
+| `digest MISMATCH` | 骨架的 salt / 算法与实际不符 | 换一份完整的官方 `boot.img` |
 
-#### 查看编译日志
+### 3. 构建绿了但没有 `Boot_*` 产物
 
-1. 进入 **Actions** 页面
-2. 点击对应的 workflow 运行记录
-3. 展开各个步骤查看详细输出
-4. 重点关注报错步骤
+现在不会发生了——签名是硬失败。如果真遇到，先确认 `enable_signed` 是不是被关掉了。
 
-#### 关键日志标记
+### 4. 编译失败
+
+- 网络问题导致依赖下载失败：重跑
+- 缓存污染：跑 `Clear_All_Workflow` 后重编
+- 源码冲突：看日志里具体哪个补丁步骤报错
+
+### 日志标记
 
 ```
-[INFO]    - 一般信息
-[SUCCESS] - 成功完成
-[ERROR]   - 错误（需立即处理）
+::error::   失败，构建中止
+::warning:: 警告，构建继续（注意：可能是被跳过的功能）
+[INFO]      签名参数 / 内核大小等信息
+[CHECK]     digest 复核结果
+[OK]        签名完成
 ```
 
 ---
@@ -349,7 +393,7 @@ patch -p1 --forward < susfs.patch               # 通过
 
 ## 📜 许可证
 
-本项目采用 **GPL-3.0** 许可证。
+本项目采用 **GPL-3.0**。`scripts/avb/avbtool.py` 为 AOSP 原文件，MIT 许可，版权头保留未动。
 
 ```
 Copyright (C) 2024 qdykernel
