@@ -90,7 +90,7 @@
 - **enable_zram**: 是否启用 ZRAM 增强（默认开启）。在 GKI 自带的 `ZRAM=m` + `ZRAM_WRITEBACK` + `ZRAM_MULTI_COMP` 基础上补齐：`CONFIG_CRYPTO_LZ4HC=y`（lz4hc 后端）、`CONFIG_ZRAM_DEF_COMP_ZSTD=y`（默认 zstd）、`CONFIG_ZRAM_TRACK_ENTRY_ACTIME=y`（空闲页重压缩前置）、`CONFIG_ZSMALLOC_STAT=y` / `CONFIG_ZRAM_MEMORY_TRACKING=y`（debugfs 统计）。开启后 zram 可选 `lzo-rle` / `lz4` / `lz4hc` / `zstd` 四种后端
 - **enable_bbr**: 是否启用 BBR 网络增强（默认开启）。GKI 本来就把 `TCP_CONG_BBR` 和 `NET_SCH_FQ` 编进去了，但默认拥塞控制仍是 cubic、默认 qdisc 仍是 fq_codel；开启后写入 `CONFIG_DEFAULT_BBR=y` + `CONFIG_DEFAULT_FQ=y`，内核默认走 BBR + fq
 - **enable_nomount**: 是否内建 NoMount（**默认关闭**）。把 `maxsteeel/nomount` 的 `kernel/src` 拷进内核树（`fs/nomount`），打开 `CONFIG_NOMOUNT=y`，随构建产物附赠官方元模块 ZIP。NoMount 在 VFS 层做路径重定向，不产生任何 mount、不写真实分区，对只读 erofs 同样有效；支持 UID 隔离，可让银行/风控类 App 看到原版文件系统。它与 meta-overlayfs 互斥（KernelSU 同一时间只允许一个元模块），且直接改 dcache，属于研究性质的功能，所以默认不开
-- **enable_signed**: 是否用 AOSP testkey 重签 `boot.img`（默认开启）。需要用对应固件的官方 `boot.img` 作为骨架，缺失时会跳过签名并给出提示，内核照常产出
+- **enable_signed**: 是否用 AOSP testkey 重签 `boot.img`（默认开启）。需要用对应固件的官方 `boot.img` 作为骨架。**骨架缺失、签名工具下载失败或签名本身失败，都会让构建直接失败**，不再"打条提示然后照常产出"——避免出现绿色的构建但 Artifacts 里只有 `kernel_image` 没有 `Boot_*`。真的不需要签名就把这个开关关掉
 - **enable_release**: 是否把本次产物发布到 **GitHub Releases**（默认关闭）。开启后会创建 tag 为 `KSU<版本>-<内核版本>-<运行号>` 的 Release，附带 `Image`、已签名的 `boot.img` 以及 Manager APK（若有），正文自动写入内核版本、KSU 版本、提交哈希和功能开关状态；重复运行会先清理同名 Release，保证幂等
 
 ### 🗜 ZRAM 与 BBR 运行时调优

@@ -929,10 +929,14 @@ jobs:
       - name: 📦 Sign boot using AOSP test key (使用AOSP测试密钥签名boot)
         if: ${{ env.ENABLE_SIGNED == 'true' }}
         run: |
+          # 策略：既然勾了 enable_signed，就必须签出 boot.img。任何一步失败都直接红，
+          # 不做「打条 warning 然后 exit 0」的静默降级 —— 那样构建看着是绿的，
+          # 实际 Artifacts 里只有 kernel_image 没有 Boot_*，很容易误判成签好了。
+          # 真的不需要签名就把 enable_signed 关掉，那是另一条路径。
           cd kernel_workspace
           if ! aria2c -s16 -x16 -k1M "https://github.com/showdo/AOSP-Testkey-BootSigner/archive/refs/heads/main.tar.gz" -o boot_avb_tool.tar.gz; then
-            echo "::warning::签名工具下载失败，跳过签名"
-            exit 0
+            echo "::error::签名工具下载失败（enable_signed 已开启，构建中止）"
+            exit 1
           fi
           mkdir -p boot_avb_tool
           tar -xzf boot_avb_tool.tar.gz -C boot_avb_tool
@@ -944,9 +948,9 @@ jobs:
           if ! curl -fL -o skeleton.img "$BOOT_LOCAL"; then
             echo "::warning::本仓库没有 ${{ env.releases }} 的 boot.img 骨架，回退上游签名工具仓库"
             if ! curl -fL -o skeleton.img "$BOOT_UPSTREAM"; then
-              echo "::warning::未找到 ${{ env.releases }} 对应的官方 boot.img，跳过签名"
-              echo "::warning::可自行用 APatch / magiskboot 将 Image 打入设备 boot.img"
-              exit 0
+              echo "::error::未找到 ${{ env.releases }} 对应的官方 boot.img 骨架，构建中止"
+              echo "::error::解决：给本仓库建 ${{ env.releases }} release 并上传该固件的官方 boot.img"
+              exit 1
             fi
           fi
           if ! python3 "${GITHUB_WORKSPACE}/scripts/sign_boot.py" \
@@ -955,14 +959,13 @@ jobs:
                boot.img \
                tools/avbtool.py \
                tools/pem/testkey_rsa4096.pem; then
-            echo "::warning::boot 签名失败，跳过签名"
-            exit 0
+            echo "::error::boot 签名失败（enable_signed 已开启，构建中止）"
+            exit 1
           fi
           rm -f skeleton.img
 
       - name: 📤 Upload Signed boot (上传已签名的 boot)
         if: ${{ env.ENABLE_SIGNED == 'true' }}
-        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
          name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_ReSukiSU_AOSP_Signed
