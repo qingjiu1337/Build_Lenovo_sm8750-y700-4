@@ -67,8 +67,6 @@ The **signing chain is self-contained**: skeleton images, `avbtool.py` and the t
 
 Source location is driven by `src_asset`: a prebuilt tarball if set, otherwise a direct `android.googlesource.com` archive.
 
-> **On-device status**: `6.6.118` has been flashed and confirmed booting normally. The other versions are built and signed but not yet flashed. Back up your original `boot.img` before flashing.
-
 > The upstream maintainer stopped updating in 2026-11; source tarballs for 6.6.139 and later are maintained here.
 
 ### External dependencies
