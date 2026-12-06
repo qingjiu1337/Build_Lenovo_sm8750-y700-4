@@ -255,9 +255,9 @@ Android 的 `boot.img` 末尾有 AVB footer，签名用的密钥决定了 bootlo
 python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
 ```
 
-workflow 里仍保留了「本仓库没有 → 回退上游签名工具仓库」的兜底分支，但正常情况下不会走到；真走到了会打一条 `::warning::` annotation。
+workflow 的签名步骤只认本仓库这一个来源：取不到就直接失败，不再回退到第三方仓库。所以**删掉某个 release 的 boot.img 会让对应版本的构建变红**，这是有意的——宁可报错，也不要拿别人的镜像悄悄签出一个来路不明的产物。
 
-签名流程：
+签名流程（工具与密钥已 vendor 在 `scripts/avb/`，不需要另外下载；`scripts/sign_boot.py` 会把下面这套参数自动从骨架里继承）：
 
 ```bash
 # 1. 取原 boot.img 的 header，改 kernel_size（offset 8，LE u32）

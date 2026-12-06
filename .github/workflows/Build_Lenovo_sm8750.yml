@@ -933,43 +933,34 @@ jobs:
           # 不做「打条 warning 然后 exit 0」的静默降级 —— 那样构建看着是绿的，
           # 实际 Artifacts 里只有 kernel_image 没有 Boot_*，很容易误判成签好了。
           # 真的不需要签名就把 enable_signed 关掉，那是另一条路径。
+          #
+          # 依赖：签名工具（avbtool.py + AOSP testkey）已 vendor 在 scripts/avb/，
+          # 骨架全部托管在本仓库 Release，整条签名链路不碰任何第三方仓库。
           cd kernel_workspace
-          if ! aria2c -s16 -x16 -k1M "https://github.com/showdo/AOSP-Testkey-BootSigner/archive/refs/heads/main.tar.gz" -o boot_avb_tool.tar.gz; then
-            echo "::error::签名工具下载失败（enable_signed 已开启，构建中止）"
+          BOOT_URL="https://github.com/${{ github.repository }}/releases/download/${{ env.releases }}/boot.img"
+          if ! curl -fL -o skeleton.img "$BOOT_URL"; then
+            echo "::error::本仓库没有 ${{ env.releases }} 的 boot.img 骨架，构建中止"
+            echo "::error::解决：给本仓库建 ${{ env.releases }} release 并上传该固件的官方 boot.img"
             exit 1
-          fi
-          mkdir -p boot_avb_tool
-          tar -xzf boot_avb_tool.tar.gz -C boot_avb_tool
-          rm -f boot_avb_tool.tar.gz
-          cd boot_avb_tool/AOSP-Testkey-BootSigner-main
-          # 骨架必须是带 AVB footer 的完整分区镜像；签名参数全部从 footer 继承
-          BOOT_LOCAL="https://github.com/${{ github.repository }}/releases/download/${{ env.releases }}/boot.img"
-          BOOT_UPSTREAM="https://github.com/showdo/AOSP-Testkey-BootSigner/releases/download/${{ env.releases }}/boot.img"
-          if ! curl -fL -o skeleton.img "$BOOT_LOCAL"; then
-            echo "::warning::本仓库没有 ${{ env.releases }} 的 boot.img 骨架，回退上游签名工具仓库"
-            if ! curl -fL -o skeleton.img "$BOOT_UPSTREAM"; then
-              echo "::error::未找到 ${{ env.releases }} 对应的官方 boot.img 骨架，构建中止"
-              echo "::error::解决：给本仓库建 ${{ env.releases }} release 并上传该固件的官方 boot.img"
-              exit 1
-            fi
           fi
           if ! python3 "${GITHUB_WORKSPACE}/scripts/sign_boot.py" \
                skeleton.img \
-               ../../common/out/arch/arm64/boot/Image \
+               common/out/arch/arm64/boot/Image \
                boot.img \
-               tools/avbtool.py \
-               tools/pem/testkey_rsa4096.pem; then
+               "${GITHUB_WORKSPACE}/scripts/avb/avbtool.py" \
+               "${GITHUB_WORKSPACE}/scripts/avb/testkey_rsa4096.pem"; then
             echo "::error::boot 签名失败（enable_signed 已开启，构建中止）"
             exit 1
           fi
           rm -f skeleton.img
+          ls -l boot.img
 
       - name: 📤 Upload Signed boot (上传已签名的 boot)
         if: ${{ env.ENABLE_SIGNED == 'true' }}
         uses: actions/upload-artifact@v5
         with:
          name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_ReSukiSU_AOSP_Signed
-         path: kernel_workspace/boot_avb_tool/AOSP-Testkey-BootSigner-main/boot.img
+         path: kernel_workspace/boot.img
 
       - name: 📢 Publish to Releases (发布到 GitHub Releases)
         if: ${{ env.ENABLE_RELEASE == 'true' }}
@@ -980,7 +971,7 @@ jobs:
           STAGE=release_assets
           rm -rf "$STAGE" && mkdir -p "$STAGE"
           IMAGE="kernel_workspace/common/out/arch/arm64/boot/kernel"
-          BOOT="kernel_workspace/boot_avb_tool/AOSP-Testkey-BootSigner-main/boot.img"
+          BOOT="kernel_workspace/boot.img"
           [ -f "$IMAGE" ] && cp "$IMAGE" "$STAGE/Image-${KERNEL_VERSION}-KSU${KSUVER}"
           [ -f "$BOOT" ]  && cp "$BOOT"  "$STAGE/boot-${KERNEL_VERSION}-KSU${KSUVER}-signed.img"
           for f in manager_apk/*.apk; do [ -f "$f" ] && cp "$f" "$STAGE/"; done

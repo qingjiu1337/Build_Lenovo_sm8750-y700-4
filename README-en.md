@@ -220,9 +220,9 @@ Each is 100663296 bytes (the boot partition size), `SHA256_RSA4096` signed, with
 python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
 ```
 
-The workflow still keeps a "fall back to the upstream signer repo" branch for the case where this repository lacks an asset, but it should never trigger in normal operation; if it does, it emits a `::warning::` annotation.
+The signing step now has exactly one source: this repository. There is no fallback to any third-party repo, so **deleting a release's boot.img turns that version's build red** — intentionally: better an explicit error than silently signing with somebody else's image.
 
-Signing steps:
+Signing steps (the tools and key are vendored in `scripts/avb/`, no download needed; `scripts/sign_boot.py` inherits all of the parameters below from the skeleton automatically):
 
 ```bash
 # 1. Take the original boot.img header, patch kernel_size (offset 8, LE u32)
