@@ -202,6 +202,26 @@ So a `boot.img` re-signed with the same testkey flashes directly, **without unlo
 
 Also, in `vbmeta` the `boot` entry is a **Chain Partition** descriptor (verifies the public key only, not the content), so **flashing a new boot does not require touching vbmeta**.
 
+### Where the skeletons live
+
+The official `boot.img` skeletons for all 5 kernel versions are **hosted in this repository's Releases**, and the build pulls them from here — no third-party repository involved:
+
+| Kernel | release tag | rollback_index | `uname -r` inside the skeleton |
+|---|---|---|---|
+| 6.6.89 | `ColorOS_16_400_OPD_Boot` | 0 | `6.6.89-android15-8-g14220ae4ce65-ab13680582-4k` |
+| 6.6.102 | `TB322FC_1.5.10.096` | 1738713600 | `6.6.102-android15-8-g06bc416365ef-ab14559830-4k` |
+| 6.6.118 | `TB322_ZUXOS_1.5.10.183` | 1738713600 | `6.6.118-android15-8-g350f378eb496-ab14943902-4k` |
+| 6.6.139 | `TB322_ZUXOS_2.5.10.018` | 1738713600 | `6.6.139-android15-8-g5d4cdf2ffe45-ab16023396-4k` |
+| 6.6.144 | `TB322_ZUXOS_2.5.10.018` (reused, no matching firmware) | 1738713600 | same as above |
+
+Each is 100663296 bytes (the boot partition size), `SHA256_RSA4096` signed, with a complete AVB footer. Verify with:
+
+```bash
+python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
+```
+
+The workflow still keeps a "fall back to the upstream signer repo" branch for the case where this repository lacks an asset, but it should never trigger in normal operation; if it does, it emits a `::warning::` annotation.
+
 Signing steps:
 
 ```bash

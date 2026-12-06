@@ -237,6 +237,26 @@ Android 的 `boot.img` 末尾有 AVB footer，签名用的密钥决定了 bootlo
 
 另外 `vbmeta` 里 `boot` 是 **Chain Partition** 描述符（只校验公钥，不校验内容），所以**换 boot 不需要动 vbmeta**。
 
+### 骨架来源
+
+5 个内核版本的官方 `boot.img` 骨架**全部托管在本仓库的 Release 里**，构建时直接拉本仓库，不依赖任何第三方仓库：
+
+| 内核版本 | release tag | rollback_index | 骨架里的 `uname -r` |
+|---|---|---|---|
+| 6.6.89 | `ColorOS_16_400_OPD_Boot` | 0 | `6.6.89-android15-8-g14220ae4ce65-ab13680582-4k` |
+| 6.6.102 | `TB322FC_1.5.10.096` | 1738713600 | `6.6.102-android15-8-g06bc416365ef-ab14559830-4k` |
+| 6.6.118 | `TB322_ZUXOS_1.5.10.183` | 1738713600 | `6.6.118-android15-8-g350f378eb496-ab14943902-4k` |
+| 6.6.139 | `TB322_ZUXOS_2.5.10.018` | 1738713600 | `6.6.139-android15-8-g5d4cdf2ffe45-ab16023396-4k` |
+| 6.6.144 | `TB322_ZUXOS_2.5.10.018`（复用，无对应固件） | 1738713600 | 同上 |
+
+每个都是 100663296 字节（boot 分区大小）、`SHA256_RSA4096` 签名、带完整 AVB footer。校验方式：
+
+```bash
+python3 avbtool.py info_image --image boot.img | grep -E "Image size|Algorithm|Rollback|Salt|Prop:"
+```
+
+workflow 里仍保留了「本仓库没有 → 回退上游签名工具仓库」的兜底分支，但正常情况下不会走到；真走到了会打一条 `::warning::` annotation。
+
 签名流程：
 
 ```bash
