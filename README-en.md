@@ -68,7 +68,7 @@ The source URL is routed by `os_patch_level`: `2026-11` pulls from this repo, ev
 - **Version string format (since 2026-11-29)**: there is no matching official firmware, so `CONFIG_LOCALVERSION` keeps the official long format and `uname -r` reports
   `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`. The `6.6.144` prefix is the real version; `g5d4cdf2ffe45` / `ab16023396` in the suffix are the commit and build ID of the official 6.6.139 build, not 144's.
 - History: earlier the same day `SUBLEVEL` was temporarily rewritten to 139 so the string matched official 139 exactly; it has been reverted to the real 144 prefix at the device owner's request (see the comment block above the `Set Kernel name` step)
-- `uname -v` contains only `SMP PREEMPT` with no build time (`KBUILD_BUILD_TIMESTAMP` is empty); override name/time with `custom_kernel_suffix` / `custom_kernel_time`
+- `uname -v` reuses the official 6.6.139 build time and reports `#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026` (byte-identical to official 139; note the two spaces between `Aug` and `5`); override name/time with `custom_kernel_suffix` / `custom_kernel_time`
 - The signing skeleton still reuses `TB322_ZUXOS_2.5.10.018` (AVB params belong to the device, not the kernel version)
 
 ---
@@ -82,7 +82,7 @@ During workflow execution, you can configure the following parameters:
 - **kernel_version**: Kernel version to compile (`6.6.89` / `6.6.102` / `6.6.118` / `6.6.139` / `6.6.144`)
 - **custom_kernel_suffix**: Custom kernel name suffix (leave empty to use the official `uname -r` suffix)
 - **custom_kernel_time**: Custom kernel build timestamp (leave empty to use the official timestamp)
-- **enable_bbg**: Integrate the BBG baseband guard (off by default)
+- **enable_bbg**: Integrate the BBG baseband guard (on by default)
 - **enable_Adios**: Enable the ADIOS I/O scheduler (on by default)
 - **enable_susfs**: Whether to enable SUSFS (on by default). Kernel-side patches come from `simonpunk/susfs4ksu` branch `gki-android15-6.6`, pinned to commit `f98f08223bbf`, version **v2.4.0**; enabling it also switches the KSU hook mode to SUSFS Inline Hook
 - **enable_ksu_apk**: Whether to bundle a BakaSU Manager APK (on by default). The APK is taken from the **upstream CI build** (`Manager-release` via `nightly.link`, no login required) and includes `arm64-v8a` and `universal`. When enabled, the workflow parses that APK's version and **checks out the kernel-side KSU source at the commit matching the same version**, so kernel and manager versions match exactly instead of each tracking `main` independently. The APK is signed with the official key, so it installs over official releases; this repo no longer builds or signs its own APK. If the download fails, the APK is skipped with a warning and the kernel still builds

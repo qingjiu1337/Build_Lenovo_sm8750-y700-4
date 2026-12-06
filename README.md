@@ -68,7 +68,7 @@
 - **版本串格式（2026-11-29 起）**：没有对应官核固件，`CONFIG_LOCALVERSION` 沿用官方长格式，`uname -r` 输出为
   `6.6.144-android15-8-g5d4cdf2ffe45-ab16023396-4k`。前缀 `6.6.144` 是真实版本；后缀里的 `g5d4cdf2ffe45` / `ab16023396` 是 6.6.139 那次官方构建的 commit 与 build ID，不是 144 的。
 - 历史：同日曾临时把 `SUBLEVEL` 改成 139，让版本串与官方 139 完全一致；按设备所有者要求已还原为真实的 144 前缀（详见 `Set Kernel name` 步骤上方的注释记录）
-- `uname -v` 只有 `SMP PREEMPT`，不含构建时间（`KBUILD_BUILD_TIMESTAMP` 为空）；需要自定义内核名/时间就用 `custom_kernel_suffix` / `custom_kernel_time`
+- `uname -v` 沿用 6.6.139 官方构建时间，输出 `#1 SMP PREEMPT Wed Aug  5 22:41:46 UTC 2026`（与官方 139 逐字一致，`Aug` 与 `5` 之间是两个空格）；需要自定义内核名/时间就用 `custom_kernel_suffix` / `custom_kernel_time`
 - 签名骨架仍复用 `TB322_ZUXOS_2.5.10.018`（AVB 参数跟设备走，跟内核版本无关）
 
 ---
@@ -82,7 +82,7 @@
 - **kernel_version**: 选择要编译的内核版本（`6.6.89` / `6.6.102` / `6.6.118` / `6.6.139` / `6.6.144`）
 - **custom_kernel_suffix**: 自定义内核名称后缀（留空则使用对应官核的 `uname -r` 后缀）
 - **custom_kernel_time**: 自定义内核编译时间（留空则使用对应官核的时间戳）
-- **enable_bbg**: 是否集成 BBG 基带守护（默认关闭）
+- **enable_bbg**: 是否集成 BBG 基带守护（默认开启）
 - **enable_Adios**: 是否启用 ADIOS I/O 调度器（默认开启）
 - **enable_susfs**: 是否启用 SUSFS（默认开启）。内核侧补丁取自 `simonpunk/susfs4ksu` 的 `gki-android15-6.6` 分支，固定 commit `f98f08223bbf`，版本 **v2.4.0**；启用时会自动把 KSU 钩子模式切到 SUSFS Inline Hook
 - **enable_ksu_apk**: 是否附带 BakaSU Manager APK（默认开启）。产物取自 **官方 CI 最新构建**（`nightly.link` 的 `Manager-release`，免登录），内含 `arm64-v8a` 与 `universal`。开启时会解析该 APK 的版本号，并把**内核侧 KSU 源码对齐到同一版本对应的提交**，因此内核与管理器版本严格一致（而非各走各的 main）。APK 由官方密钥签名，可直接覆盖安装官方发布版；本仓库不再自建签名。若下载失败会跳过 APK 并给出提示，内核照常构建
