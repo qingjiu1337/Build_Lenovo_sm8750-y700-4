@@ -207,11 +207,10 @@ jobs:
           sudo apt purge man-db &&
           sudo rm -rf /var/lib/man-db/auto-update &&
           sudo apt update &&
-          sudo apt-get install -y --no-install-recommends binutils python-is-python3 libssl-dev libelf-dev dos2unix p7zip-full zstd &
-          wget https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/lib/ccache-x86-64 -O ccache &&
-          sudo cp -f ./ccache /usr/bin/ccache &&
-          sudo chmod +x /usr/bin/ccache &&
-          rm -f ./ccache &
+          sudo apt-get install -y --no-install-recommends binutils python-is-python3 libssl-dev libelf-dev dos2unix p7zip-full zstd ccache &
+          # ccache 改用 Ubuntu 官方源安装：原先是后台 wget raw.githubusercontent.com 的第三方
+          # 预编译二进制，runner 侧会被 503 Backend.max_conn reached 限流（run 52129499042 即
+          # 因此失败），且失败被 wait 吞掉，直到下一步 ccache -M 才报 command not found。
           echo "正在获取源码仓库..."
           # 优先用预打包 release（快）；release 资产缺失/被删时回退到 AOSP 官方 +archive 接口，
           # 避免因为一个 200MB 资产被删就整条流水线挂掉。
@@ -253,6 +252,22 @@ jobs:
           # wait 无参数恒返回 0，后台下载/解压失败不会暴露，这里显式校验
           if [ ! -f common/Makefile ]; then
             echo "::error::内核源码解压失败：common/Makefile 不存在"
+            exit 1
+          fi
+          if ! command -v ccache >/dev/null 2>&1; then
+            echo "::warning::依赖安装阶段未装上 ccache，重试安装"
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache || {
+              echo "::error::ccache 安装失败"
+              exit 1
+            }
+          fi
+          echo "ccache 版本: $(ccache --version | head -n 1)"
+          if [ ! -x ./clang18/bin/clang ]; then
+            echo "::error::Clang 工具链解压失败：clang18/bin/clang 不存在"
+            exit 1
+          fi
+          if [ ! -d ./build-tools/bin ]; then
+            echo "::error::构建工具解压失败：build-tools/bin 不存在"
             exit 1
           fi
           echo "所有源码及llvm-Clang18工具链初始化完成！"
@@ -787,8 +802,9 @@ jobs:
           # KCFLAGS+=-Wno-error 只作用于内核本体, 对宿主机工具无效, 故统一移除 tools/ 下的 -Werror。
           grep -rl -- '-Werror' tools/ | xargs -r sed -i 's/-Werror//g'
           echo "已移除 tools/ 下宿主机工具的 -Werror"
-          wget https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/lib/libfakestat.so
-          wget https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/lib/libfaketimeMT.so
+          # raw.githubusercontent.com 会 503 限流，加 --retry-all-errors 重试（run 52129499042 同源故障）
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o libfakestat.so https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/lib/libfakestat.so
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o libfaketimeMT.so https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/lib/libfaketimeMT.so
           chmod 777 ./*.so
           export FAKESTAT="2025-05-25 12:00:00"
           export FAKETIME="@2025-05-25 13:00:00"
